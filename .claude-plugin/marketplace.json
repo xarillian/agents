@@ -37,6 +37,21 @@
         "usage",
         "mod"
       ]
+    },
+    {
+      "name": "web",
+      "description": "Exa and Parallel web search and fetch over MCP, in place of the built-in WebSearch and WebFetch.",
+      "source": "./harnesses/claude/plugins/web",
+      "version": "0.1.0",
+      "author": {
+        "name": "Austin Wayne"
+      },
+      "category": "productivity",
+      "keywords": [
+        "search",
+        "web",
+        "mcp"
+      ]
     }
   ]
 }

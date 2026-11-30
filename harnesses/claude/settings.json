@@ -47,7 +47,15 @@
       "mcp__plugin_andgo-company_gitlab__list_commits",
       "mcp__plugin_andgo-company_gitlab__list_merge_requests",
       "mcp__plugin_andgo-company_gitlab__list_repository_tree",
-      "mcp__plugin_andgo-company_slack__slack_search_public_and_private"
+      "mcp__plugin_andgo-company_slack__slack_search_public_and_private",
+      "mcp__plugin_web_exa__web_fetch_exa",
+      "mcp__plugin_web_exa__web_search_exa",
+      "mcp__plugin_web_parallel__web_fetch",
+      "mcp__plugin_web_parallel__web_search"
+    ],
+    "deny": [
+      "WebFetch",
+      "WebSearch"
     ]
   },
   "model": "claude-opus-5-5",
@@ -117,7 +125,8 @@
     "rust-analyzer-lsp@claude-plugins-official": true,
     "swift-lsp@claude-plugins-official": true,
     "playground@claude-plugins-official": true,
-    "employee-need-shift-splash@andgo-plugins": true
+    "employee-need-shift-splash@andgo-plugins": true,
+    "web@xarillian-agents": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {

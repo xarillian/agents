@@ -1,0 +1,6 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "description": "Exa and Parallel web search and fetch over MCP, in place of the built-in WebSearch and WebFetch.",
+  "author": { "name": "Austin Wayne" }
+}
