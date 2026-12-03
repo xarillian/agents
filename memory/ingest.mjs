@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { transaction } from "./log.mjs";
+import { maskSecrets } from "./mask.mjs";
 import { projectOf } from "./project.mjs";
 
 /** Appends whatever a session's transcript has gained since it was last ingested. */
@@ -13,19 +14,35 @@ function ingestSource(log, harness, source, cwd) {
   const from = watermark(log, source.file);
   const { records, end } = recordsSince(source.file, from);
   if (end === from) return;
+  const events = masked(eventsIn(log, harness, source.sessionId, records));
 
   transaction(log, () => {
+    // Masking takes long enough for another ingest of this transcript to have logged the same stretch.
+    if (watermark(log, source.file) !== from) return;
     startSession(log, harness, source, cwd);
-    const toolOf = toolLookup(log, source.sessionId);
     let seq = nextSeq(log, source.sessionId);
-    for (const record of records) {
-      for (const event of harness.events(record, { toolOf })) {
-        appendEvent(log, source.sessionId, seq++, event);
-      }
-    }
+    for (const event of events) appendEvent(log, source.sessionId, seq++, event);
     stampSession(log, source.sessionId);
     setWatermark(log, source.file, end);
   });
+}
+
+/** A tool's result names its tool by the call that asked for it, which may be in this stretch or an earlier one. */
+function eventsIn(log, harness, sessionId, records) {
+  const calledEarlier = toolLookup(log, sessionId);
+  const called = new Map();
+  const toolOf = (callId) => called.get(callId) ?? calledEarlier(callId);
+
+  return records.flatMap((record) => {
+    const events = harness.events(record, { toolOf });
+    for (const event of events) if (event.kind === "tool_call") called.set(event.callId, event.tool);
+    return events;
+  });
+}
+
+function masked(events) {
+  const contents = maskSecrets(events.map((event) => event.content));
+  return events.map((event, index) => ({ ...event, content: contents[index] }));
 }
 
 /** A harness may be mid-write, so a trailing partial line waits for the next ingest. */

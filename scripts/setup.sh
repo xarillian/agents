@@ -51,4 +51,15 @@ if ! command -v redis-cli >/dev/null; then
 fi
 command -v redis-cli >/dev/null && persist_redis_writes
 
+## == betterleaks ==
+# Masks secrets before `memory` logs a session; without it nothing is logged.
+if ! command -v betterleaks >/dev/null; then
+    if command -v brew >/dev/null; then
+        echo "betterleaks is not installed; installing..."
+        brew install betterleaks
+    else
+        echo "betterleaks is not installed; install it, or sessions are not logged" >&2
+    fi
+fi
+
 "$REPO/scripts/update.sh" --profile "$PROFILE"

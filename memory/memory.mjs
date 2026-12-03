@@ -7,6 +7,7 @@ import { EVERYWHERE, factsIn, forget, redisAt, remember } from "./facts.mjs";
 import { currentSession, harnesses } from "./harnesses/index.mjs";
 import { ingest } from "./ingest.mjs";
 import { openLog, openLogReadOnly } from "./log.mjs";
+import { maskSecrets } from "./mask.mjs";
 import { projectOf } from "./project.mjs";
 import { describe, eventWindow, missingEvents, readerCount, recordRead, search } from "./recall.mjs";
 
@@ -138,7 +139,7 @@ function describeLog() {
 }
 
 function rememberFact(key, ...words) {
-  const value = words.join(" ");
+  const [value] = maskSecrets([words.join(" ")]);
   const sources = (options.from ?? "").split(",").filter(Boolean).map(Number);
   if (!key || !value) throw new Error('give a key and the fact: memory remember <key> "<fact>" --from <event ids>');
   if (sources.length === 0) throw new Error("name the events the fact came from with --from; find them with memory search");
