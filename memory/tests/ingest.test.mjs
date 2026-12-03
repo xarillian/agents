@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,11 +7,7 @@ import { claude } from "../harnesses/claude.mjs";
 import { pi } from "../harnesses/pi.mjs";
 import { ingest } from "../ingest.mjs";
 import { search } from "../recall.mjs";
-import { contents, emptyLog, jsonl, scratch } from "./support.mjs";
-
-const at = "2026-12-03T10:00:00.000Z";
-const ALPHANUMERIC = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-const claudeSaid = (role, content, extra = {}) => ({ type: role, timestamp: at, message: { role, content }, ...extra });
+import { at, claudeSaid, contents, emptyLog, fakeToken, jsonl, jsonlText, scratch } from "./support.mjs";
 
 const claudeTurn = [
   { type: "custom-title", customTitle: "Tunnel setup" },
@@ -42,8 +37,7 @@ test("a Claude Code transcript becomes the session's events, and a tool result k
 
 test("a secret a tool printed is masked before it is logged, so no search can find it", () => {
   const log = emptyLog();
-  // Made up here: a token-shaped literal in a public repository trips GitHub's own scanner.
-  const token = "ghp_" + Array.from(randomBytes(36), (byte) => ALPHANUMERIC[byte % ALPHANUMERIC.length]).join("");
+  const token = fakeToken();
   const transcript = jsonl(join(scratch(), "s1.jsonl"), [
     claudeSaid("user", [{ type: "tool_result", tool_use_id: "toolu_1", content: `GITHUB_TOKEN=${token}\nPORT=8443` }]),
   ]);
@@ -59,7 +53,7 @@ test("ingesting a transcript that has grown adds only what is new", () => {
   const session = { sessionId: "s1", transcript: jsonl(join(scratch(), "s1.jsonl"), claudeTurn.slice(0, 3)), cwd: scratch() };
   ingest(log, claude, session);
 
-  appendFileSync(session.transcript, claudeTurn.slice(3).map((record) => JSON.stringify(record) + "\n").join(""));
+  appendFileSync(session.transcript, jsonlText(claudeTurn.slice(3)));
   ingest(log, claude, session);
   ingest(log, claude, session);
 

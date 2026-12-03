@@ -7,10 +7,11 @@ import { EVERYWHERE, factsIn, forget, redisAt, remember } from "../facts.mjs";
 import { claude } from "../harnesses/claude.mjs";
 import { ingest } from "../ingest.mjs";
 import { recordRead } from "../recall.mjs";
-import { emptyLog, jsonl, scratch, startRedis } from "./support.mjs";
+import { claudeSaid, emptyLog, jsonl, scratch, startRedis } from "./support.mjs";
 
 const now = new Date("2026-12-03T10:00:00.000Z");
 const fact = (overrides) => ({ scope: EVERYWHERE, key: "tunnel-port", value: "8443", sources: [1], now, ...overrides });
+const oneSecond = 1 / 86_400;
 
 test("a remembered fact is kept in its scope until it is forgotten", async (t) => {
   const redis = await startRedis(t);
@@ -26,9 +27,8 @@ test("a remembered fact is kept in its scope until it is forgotten", async (t) =
 
 test("a fact given an expiry is gone once it passes, and its neighbours stay", async (t) => {
   const redis = await startRedis(t);
-  const oneSecond = 1 / 86_400;
 
-  remember(redis, fact({ key: "sprint-goal", value: "ship texting", expiresInDays: oneSecond }));
+  remember(redis, fact({ key: "sprint-goal", value: "ship texting", expiresInDays: oneSecond, now: new Date() }));
   remember(redis, fact());
   assert.equal(factsIn(redis, EVERYWHERE).length, 2);
   await sleep(1500);
@@ -38,9 +38,8 @@ test("a fact given an expiry is gone once it passes, and its neighbours stay", a
 
 test("remembering a key again replaces the fact, expiry included", async (t) => {
   const redis = await startRedis(t);
-  const oneSecond = 1 / 86_400;
 
-  remember(redis, fact({ value: "8080", expiresInDays: oneSecond }));
+  remember(redis, fact({ value: "8080", expiresInDays: oneSecond, now: new Date() }));
   remember(redis, fact({ value: "8443" }));
   await sleep(1500);
 
@@ -49,9 +48,7 @@ test("remembering a key again replaces the fact, expiry included", async (t) => 
 
 function logWithEvents(count) {
   const log = emptyLog();
-  const records = Array.from({ length: count }, (_, index) => ({
-    type: "user", timestamp: now.toISOString(), message: { role: "user", content: `event ${index + 1}` },
-  }));
+  const records = Array.from({ length: count }, (_, index) => claudeSaid("user", `event ${index + 1}`));
   ingest(log, claude, { sessionId: "s1", transcript: jsonl(join(scratch(), "s1.jsonl"), records), cwd: scratch() });
   return log;
 }
@@ -66,7 +63,7 @@ test("a starting session is told of the log and shown its project's facts and th
   const context = sessionContext({ log, redis, project: "/dev/app" });
 
   assert.match(context, /memory search/);
-  assert.match(context, /Everywhere\n- preferred-name: xarillian \[events 1\]/);
+  assert.match(context, /everywhere\n- preferred-name: xarillian \[events 1\]/);
   assert.match(context, /app\n- tunnel-port: 8443 \[events 2, 3\]/);
   assert.doesNotMatch(context, /mole-count/);
 });

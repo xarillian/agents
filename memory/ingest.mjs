@@ -6,43 +6,58 @@ import { projectOf } from "./project.mjs";
 /** Appends whatever a session's transcript has gained since it was last ingested. */
 export function ingest(log, harness, { sessionId, transcript, cwd }) {
   for (const source of harness.sources(transcript, sessionId)) {
-    ingestSource(log, harness, source, cwd);
+    ingestSource(log, harness, { ...source, cwd });
   }
 }
 
-function ingestSource(log, harness, source, cwd) {
+/** A session belongs to the project it was first seen in, wherever its agent wanders afterwards. */
+export function startSession(log, harness, { sessionId, cwd, parentSessionId }) {
+  if (log.prepare("SELECT 1 FROM sessions WHERE id = ?").get(sessionId)) return;
+  log.prepare("INSERT OR IGNORE INTO sessions (id, harness, project, cwd, parent_session_id) VALUES (?, ?, ?, ?, ?)")
+    .run(sessionId, harness.name, projectOf(cwd), cwd, parentSessionId ?? null);
+}
+
+function ingestSource(log, harness, source) {
   const from = watermark(log, source.file);
   const { records, end } = recordsSince(source.file, from);
   if (end === from) return;
   const events = masked(eventsIn(log, harness, source.sessionId, records));
+  startSession(log, harness, source);
 
   transaction(log, () => {
     // Masking takes long enough for another ingest of this transcript to have logged the same stretch.
     if (watermark(log, source.file) !== from) return;
-    startSession(log, harness, source, cwd);
-    let seq = nextSeq(log, source.sessionId);
-    for (const event of events) appendEvent(log, source.sessionId, seq++, event);
-    stampSession(log, source.sessionId);
+    appendEvents(log, source.sessionId, events);
     setWatermark(log, source.file, end);
   });
 }
 
-/** A tool's result names its tool by the call that asked for it, which may be in this stretch or an earlier one. */
+/** A tool's result may not say which tool it is; the call that asked for it does, in this stretch or an earlier one. */
 function eventsIn(log, harness, sessionId, records) {
   const calledEarlier = toolLookup(log, sessionId);
   const called = new Map();
-  const toolOf = (callId) => called.get(callId) ?? calledEarlier(callId);
 
-  return records.flatMap((record) => {
-    const events = harness.events(record, { toolOf });
-    for (const event of events) if (event.kind === "tool_call") called.set(event.callId, event.tool);
-    return events;
+  return records.flatMap((record) => harness.events(record)).map((event) => {
+    if (event.kind === "tool_call") called.set(event.callId, event.tool);
+    if (event.kind !== "tool_result" || event.tool) return event;
+    return { ...event, tool: called.get(event.callId) ?? calledEarlier(event.callId) };
   });
 }
 
 function masked(events) {
   const contents = maskSecrets(events.map((event) => event.content));
   return events.map((event, index) => ({ ...event, content: contents[index] }));
+}
+
+function appendEvents(log, sessionId, events) {
+  if (events.length === 0) return;
+  const append = log.prepare("INSERT INTO events (session_id, seq, at, kind, tool, call_id, content) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  let seq = nextSeq(log, sessionId);
+  for (const event of events) {
+    append.run(sessionId, seq++, event.at, event.kind, event.tool ?? null, event.callId ?? null, event.content);
+  }
+  log.prepare("UPDATE sessions SET started_at = COALESCE(started_at, ?), ended_at = ? WHERE id = ?")
+    .run(events[0].at, events.at(-1).at, sessionId);
 }
 
 /** A harness may be mid-write, so a trailing partial line waits for the next ingest. */
@@ -88,19 +103,6 @@ function setWatermark(log, file, offset) {
     .run(file, offset);
 }
 
-function startSession(log, harness, source, cwd) {
-  log.prepare("INSERT OR IGNORE INTO sessions (id, harness, project, cwd, parent_session_id) VALUES (?, ?, ?, ?, ?)")
-    .run(source.sessionId, harness.name, projectOf(cwd), cwd, source.parentSessionId ?? null);
-}
-
-function stampSession(log, sessionId) {
-  log.prepare(`
-    UPDATE sessions SET
-      started_at = (SELECT MIN(at) FROM events WHERE session_id = sessions.id),
-      ended_at = (SELECT MAX(at) FROM events WHERE session_id = sessions.id)
-    WHERE id = ?`).run(sessionId);
-}
-
 function nextSeq(log, sessionId) {
   return log.prepare("SELECT COALESCE(MAX(seq), -1) + 1 AS next FROM events WHERE session_id = ?").get(sessionId).next;
 }
@@ -108,9 +110,4 @@ function nextSeq(log, sessionId) {
 function toolLookup(log, sessionId) {
   const find = log.prepare("SELECT tool FROM events WHERE session_id = ? AND call_id = ? AND kind = 'tool_call'");
   return (callId) => find.get(sessionId, callId)?.tool ?? null;
-}
-
-function appendEvent(log, sessionId, seq, event) {
-  log.prepare("INSERT INTO events (session_id, seq, at, kind, tool, call_id, content) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(sessionId, seq, event.at, event.kind, event.tool ?? null, event.callId ?? null, event.content);
 }

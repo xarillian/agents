@@ -1,3 +1,5 @@
+import { said, textOf } from "./blocks.mjs";
+
 const name = "pi";
 
 /** Pi has no hooks; its `memory` package sends this shape itself. */
@@ -26,11 +28,11 @@ function events(record) {
 function eventsOf(message) {
   switch (message.role) {
     case "user":
-      return text(message.content) ? [{ kind: "user", content: text(message.content) }] : [];
+      return said("user", textOf(message.content));
     case "assistant":
       return message.content.flatMap(assistantEvent);
     case "toolResult":
-      return [{ kind: "tool_result", tool: message.toolName, callId: message.toolCallId, content: text(message.content) }];
+      return [{ kind: "tool_result", tool: message.toolName, callId: message.toolCallId, content: textOf(message.content) }];
     default:
       return [];
   }
@@ -39,19 +41,14 @@ function eventsOf(message) {
 function assistantEvent(block) {
   switch (block.type) {
     case "text":
-      return block.text ? [{ kind: "assistant", content: block.text }] : [];
+      return said("assistant", block.text);
     case "thinking":
-      return block.thinking ? [{ kind: "thinking", content: block.thinking }] : [];
+      return said("thinking", block.thinking);
     case "toolCall":
       return [{ kind: "tool_call", tool: block.name, callId: block.id, content: JSON.stringify(block.arguments) }];
     default:
       return [];
   }
-}
-
-function text(content) {
-  if (typeof content === "string") return content;
-  return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 
 export const pi = { name, fromHook, current, sources, events, sessionStartReply: (context) => context, quietReply: () => "" };

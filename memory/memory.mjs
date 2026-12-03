@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { factLine, rankedFacts, sessionContext } from "./context.mjs";
-import { EVERYWHERE, factsIn, forget, redisAt, remember } from "./facts.mjs";
+import { factLine, factsByScope, sessionContext } from "./context.mjs";
+import { EVERYWHERE, forget, RedisUnavailable, redisAt, remember, scopeTitle } from "./facts.mjs";
 import { currentSession, harnesses } from "./harnesses/index.mjs";
-import { ingest } from "./ingest.mjs";
+import { ingest, startSession } from "./ingest.mjs";
 import { openLog, openLogReadOnly } from "./log.mjs";
 import { maskSecrets } from "./mask.mjs";
 import { projectOf } from "./project.mjs";
@@ -107,17 +107,19 @@ function readEvent(id) {
   const reader = currentSession(process.env);
   if (!reader) return;
   recordRead(log, eventId, reader.sessionId, new Date().toISOString());
-  if (worthAFact(log, eventId)) {
-    console.log(`${readerCount(log, [eventId])} sessions have looked this up. If it answered your question, store the answer: memory remember <key> "<fact>" --from ${eventId}`);
+  const readers = readerCount(log, [eventId]);
+  if (readers >= READERS_WORTH_A_FACT && !citedByAFact(log, eventId)) {
+    console.log(`${readers} sessions have looked this up. If it answered your question, store the answer: memory remember <key> "<fact>" --from ${eventId}`);
   }
 }
 
-function worthAFact(log, eventId) {
-  if (readerCount(log, [eventId]) < READERS_WORTH_A_FACT) return false;
+/** With Redis down there is nowhere to store a fact, so the event counts as spoken for. */
+function citedByAFact(log, eventId) {
   try {
-    return !scopes().some((scope) => factsIn(redis, scope).some((fact) => fact.sources.includes(eventId)));
-  } catch {
-    return false;
+    return factsByScope(log, redis, projectOf(process.cwd())).some(({ facts }) => facts.some((fact) => fact.sources.includes(eventId)));
+  } catch (error) {
+    if (!(error instanceof RedisUnavailable)) throw error;
+    return true;
   }
 }
 
@@ -139,30 +141,27 @@ function describeLog() {
 }
 
 function rememberFact(key, ...words) {
-  const [value] = maskSecrets([words.join(" ")]);
   const sources = (options.from ?? "").split(",").filter(Boolean).map(Number);
-  if (!key || !value) throw new Error('give a key and the fact: memory remember <key> "<fact>" --from <event ids>');
+  if (!key || words.length === 0) throw new Error('give a key and the fact: memory remember <key> "<fact>" --from <event ids>');
   if (sources.length === 0) throw new Error("name the events the fact came from with --from; find them with memory search");
   const missing = missingEvents(currentLog(), sources);
   if (missing.length > 0) throw new Error(`no event ${missing.join(", ")}`);
 
+  const [value] = maskSecrets([words.join(" ")]);
   const scope = factScope();
   remember(redis, { scope, key, value, sources, expiresInDays: Number(options.expires ?? 0), now: new Date() });
-  console.log(`Stored ${key} for ${scopeName(scope)}.`);
+  console.log(`Stored ${key} for ${scopeTitle(scope)}.`);
 }
 
 function forgetFact(key) {
   if (!key) throw new Error("give the key of the fact to forget");
   const scope = factScope();
-  console.log(forget(redis, scope, key) ? `Forgot ${key} for ${scopeName(scope)}.` : `No fact ${key} for ${scopeName(scope)}.`);
+  console.log(forget(redis, scope, key) ? `Forgot ${key} for ${scopeTitle(scope)}.` : `No fact ${key} for ${scopeTitle(scope)}.`);
 }
 
 function listFacts() {
-  const log = currentLog();
-  for (const scope of scopes()) {
-    const facts = rankedFacts(log, factsIn(redis, scope));
-    if (facts.length === 0) continue;
-    console.log(scopeName(scope));
+  for (const { scope, facts } of factsByScope(currentLog(), redis, projectOf(process.cwd()))) {
+    console.log(scopeTitle(scope));
     for (const fact of facts) {
       console.log(`${factLine(fact)} (read in ${fact.readers} ${fact.readers === 1 ? "session" : "sessions"}${fact.expires_at ? `, expires ${day(fact.expires_at)}` : ""})`);
     }
@@ -178,8 +177,10 @@ function ingestFromHook() {
 
 function contextForHook() {
   answerHook((harness, payload) => {
-    const { cwd } = harness.fromHook(payload);
-    return harness.sessionStartReply(sessionContext({ log: openLog(LOG_PATH), redis, project: projectOf(cwd) }));
+    const session = harness.fromHook(payload);
+    const log = openLog(LOG_PATH);
+    startSession(log, harness, session);
+    return harness.sessionStartReply(sessionContext({ log, redis, project: projectOf(session.cwd) }));
   });
 }
 
@@ -210,14 +211,6 @@ function currentLog() {
 
 function factScope() {
   return options.everywhere ? EVERYWHERE : projectOf(process.cwd());
-}
-
-function scopes() {
-  return [EVERYWHERE, projectOf(process.cwd())];
-}
-
-function scopeName(scope) {
-  return scope === EVERYWHERE ? "everywhere" : basename(scope);
 }
 
 function heading({ id, at, harness, project, kind, tool }) {

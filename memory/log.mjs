@@ -58,9 +58,8 @@ export function openLogReadOnly(path) {
 export function transaction(log, work) {
   log.exec("BEGIN IMMEDIATE");
   try {
-    const result = work();
+    work();
     log.exec("COMMIT");
-    return result;
   } catch (error) {
     log.exec("ROLLBACK");
     throw error;

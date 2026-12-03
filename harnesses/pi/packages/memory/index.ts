@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -7,14 +7,15 @@ const MEMORY = join(homedir(), ".agents", "memory", "memory.mjs");
 
 /** Pi has no hooks to configure, so this does for Pi what the SessionStart and Stop hooks do for the other harnesses. */
 export default function (pi: ExtensionAPI) {
-	let context = "";
+	let context = Promise.resolve("");
 
-	pi.on("session_start", async (_event, ctx) => {
-		context = await memory("context", ctx);
+	pi.on("session_start", (_event, ctx) => {
+		context = memory("context", ctx);
 	});
 
-	pi.on("before_agent_start", (event) => {
-		if (context) event.systemPromptOptions.sections.memory = context;
+	pi.on("before_agent_start", async (event) => {
+		const told = await context;
+		if (told) event.systemPromptOptions.sections.memory = told;
 	});
 
 	pi.on("agent_end", (_event, ctx) => {
@@ -31,11 +32,7 @@ function memory(command: "context" | "ingest", ctx: ExtensionContext): Promise<s
 		cwd: ctx.cwd,
 	};
 	return new Promise((resolve) => {
-		const child = spawn(MEMORY, [command, "--harness", "pi"], { stdio: ["pipe", "pipe", "ignore"] });
-		let printed = "";
-		child.stdout.on("data", (chunk) => (printed += chunk));
-		child.on("error", () => resolve(""));
-		child.on("close", (code) => resolve(code === 0 ? printed.trim() : ""));
-		child.stdin.end(JSON.stringify(session));
+		const child = execFile(MEMORY, [command, "--harness", "pi"], (error, printed) => resolve(error ? "" : printed.trim()));
+		child.stdin?.end(JSON.stringify(session));
 	});
 }

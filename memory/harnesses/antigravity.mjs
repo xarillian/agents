@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { said } from "./blocks.mjs";
 
 const name = "antigravity";
 
@@ -41,12 +42,8 @@ function eventsOf(record) {
         ...(record.tool_calls ?? []).map((call) => ({ kind: "tool_call", tool: call.name, content: JSON.stringify(call.args) })),
       ];
     default:
-      return record.content ? [{ kind: "tool_result", tool: record.type, content: record.content }] : [];
+      return said("tool_result", record.content).map((result) => ({ ...result, tool: record.type }));
   }
-}
-
-function said(kind, content) {
-  return content ? [{ kind, content }] : [];
 }
 
 function sessionStartReply(context) {

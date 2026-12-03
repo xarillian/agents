@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { maskSecrets } from "../mask.mjs";
-
-const ALPHANUMERIC = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-// Made up on each run: a token-shaped literal in a public repository trips GitHub's own scanner.
-const token = () => "ghp_" + Array.from(randomBytes(36), (byte) => ALPHANUMERIC[byte % ALPHANUMERIC.length]).join("");
+import { fakeToken as token } from "./support.mjs";
 
 test("a token is masked in the text that holds it, wherever that text sits among the others", () => {
   const secret = token();

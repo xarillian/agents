@@ -6,10 +6,7 @@ import { claude } from "../harnesses/claude.mjs";
 import { ingest } from "../ingest.mjs";
 import { projectOf } from "../project.mjs";
 import { eventWindow, missingEvents, readerCount, recordRead, search } from "../recall.mjs";
-import { emptyLog, git, jsonl, scratch } from "./support.mjs";
-
-const at = "2026-12-03T10:00:00.000Z";
-const said = (role, text) => ({ type: role, timestamp: at, message: { role, content: text } });
+import { at, claudeSaid as said, emptyLog, git, jsonl, scratch } from "./support.mjs";
 
 function sessionIn(log, sessionId, cwd, ...records) {
   ingest(log, claude, { sessionId, transcript: jsonl(join(scratch(), `${sessionId}.jsonl`), records), cwd });

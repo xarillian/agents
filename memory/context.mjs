@@ -1,5 +1,4 @@
-import { basename } from "node:path";
-import { EVERYWHERE, factsIn } from "./facts.mjs";
+import { EVERYWHERE, factsIn, RedisUnavailable, scopeTitle } from "./facts.mjs";
 import { readerCount } from "./recall.mjs";
 
 /** A wrong fact reaches every session until someone notices, so few are injected. */
@@ -15,8 +14,18 @@ export function sessionContext({ log, redis, project }) {
   return [INSTRUCTIONS, ...factSections({ log, redis, project })].join("\n\n");
 }
 
-/** Facts whose sources the most sessions went looking for come first, then the newest. */
-export function rankedFacts(log, facts) {
+/** The facts a project sees, its own and the everywhere ones: those whose sources the most sessions went looking for first, then the newest. */
+export function factsByScope(log, redis, project) {
+  return [EVERYWHERE, project]
+    .map((scope) => ({ scope, facts: ranked(log, factsIn(redis, scope)) }))
+    .filter(({ facts }) => facts.length > 0);
+}
+
+export function factLine(fact) {
+  return `- ${fact.key}: ${fact.value} [events ${fact.sources.join(", ")}]`;
+}
+
+function ranked(log, facts) {
   return facts
     .map((fact) => ({ ...fact, readers: readerCount(log, fact.sources) }))
     .sort((a, b) => b.readers - a.readers || b.written_at.localeCompare(a.written_at));
@@ -25,19 +34,14 @@ export function rankedFacts(log, facts) {
 function factSections({ log, redis, project }) {
   let scopes;
   try {
-    scopes = [["Everywhere", factsIn(redis, EVERYWHERE)], [basename(project), factsIn(redis, project)]];
-  } catch {
-    return ["Stored facts are unavailable: Redis is not answering on this machine."];
+    scopes = factsByScope(log, redis, project);
+  } catch (error) {
+    if (!(error instanceof RedisUnavailable)) throw error;
+    return [`Stored facts are unavailable: ${error.message}.`];
   }
-  const sections = scopes.filter(([, facts]) => facts.length > 0).map(([title, facts]) => factSection(title, rankedFacts(log, facts)));
-  if (sections.length === 0) return [];
-  return ["Facts from past sessions. Each cites the events it came from; read one if a fact looks wrong.", ...sections];
-}
-
-function factSection(title, facts) {
-  return [title, ...facts.slice(0, FACTS_PER_SCOPE).map(factLine)].join("\n");
-}
-
-export function factLine(fact) {
-  return `- ${fact.key}: ${fact.value} [events ${fact.sources.join(", ")}]`;
+  if (scopes.length === 0) return [];
+  return [
+    "Facts from past sessions. Each cites the events it came from; read one if a fact looks wrong.",
+    ...scopes.map(({ scope, facts }) => [scopeTitle(scope), ...facts.slice(0, FACTS_PER_SCOPE).map(factLine)].join("\n")),
+  ];
 }
