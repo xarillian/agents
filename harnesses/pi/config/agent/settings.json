@@ -41,6 +41,9 @@
     },
     {
       "source": "./packages/history"
+    },
+    {
+      "source": "./packages/memory"
     }
   ],
   "enableSkillCommands": false,
