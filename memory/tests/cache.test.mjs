@@ -52,23 +52,23 @@ test("a starting session is told how to query the log and shown its project's pi
 
   const context = sessionContext({ redis, project: "/dev/app" });
 
-  assert.match(context, /memory query/);
+  assert.match(context, /memory search/);
   assert.match(context, /This project is \/dev\/app\./);
-  assert.match(context, /everywhere\n- \[fact 1\] call me xarillian \[events 1\]/);
-  assert.match(context, /app\n- \[fact 2\] the tunnel port is 8443 \[events 2, 3\]/);
+  assert.match(context, /everywhere\n- \[fact 1, pinned\] call me xarillian \[events 1\]/);
+  assert.match(context, /app\n- \[fact 2, pinned\] the tunnel port is 8443 \[events 2, 3\]/);
   assert.doesNotMatch(context, /moles/);
 });
 
-test("a project shows ten pins at most, the newest first", async (t) => {
+test("a project shows five pins at most, the newest first", async (t) => {
   const redis = await startRedis(t);
   for (let id = 1; id <= 12; id++) {
     pin(redis, fact({ id, fact: `fact ${id}`, now: new Date(now.getTime() + id * 1000) }));
   }
 
-  const shown = sessionContext({ redis, project: "/dev/app" }).match(/^- \[fact \d+\]/gm);
+  const shown = sessionContext({ redis, project: "/dev/app" }).match(/^- \[fact \d+, pinned\]/gm);
 
   assert.equal(shown.length, PINNED_PER_SCOPE);
-  assert.deepEqual(shown.slice(0, 2), ["- [fact 12]", "- [fact 11]"]);
+  assert.deepEqual(shown.slice(0, 2), ["- [fact 12, pinned]", "- [fact 11, pinned]"]);
 });
 
 test("with Redis down, a starting session still learns of the log and is told the pins are missing", () => {
@@ -76,6 +76,6 @@ test("with Redis down, a starting session still learns of the log and is told th
 
   const context = sessionContext({ redis: unreachable, project: "/dev/app" });
 
-  assert.match(context, /memory query/);
-  assert.match(context, /Pinned facts are unavailable/);
+  assert.match(context, /memory search/);
+  assert.match(context, /Facts from the log are unavailable/);
 });

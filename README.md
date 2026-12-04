@@ -20,7 +20,7 @@ cd ~/.agents
 
 ## Memory
 
-Every session's events are appended to a SQLite log at `insights/memory.db`, which Git ignores. `bin/memory query` reads it with SQL, and may write the facts sessions learn (`facts`, citing their events in `fact_sources`) but nothing else. `betterleaks` masks secrets before an event is logged or a fact written, and nothing is logged without it. Each machine keeps its own log. `memory pin` copies a fact into the local Redis, which shows it to each session as it starts; without Redis, sessions start with the log alone.
+Every session's events are appended to a SQLite log at `insights/memory.db`, which Git ignores. `bin/memory` searches it (`search`, `read`, `list`, `describe`) and runs SQL on it (`query`), which may write the facts sessions learn (`facts`, citing their events in `fact_sources`) but nothing else. `betterleaks` masks secrets before an event is logged or a fact written, and nothing is logged without it. Each machine keeps its own log. The local Redis caches the facts each session is shown as it starts: those pinned with `memory pin`, and those sessions looked up most in the last 30 days. Edits to a fact reach the cache, and a superseded or deleted fact leaves it. Without Redis, sessions start with the log alone.
 
 ## Repo Map
 

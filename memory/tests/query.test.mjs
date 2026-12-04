@@ -33,7 +33,7 @@ test("a fact written by a query cites its events and is found by its words", () 
 
   const id = note(log, "the tunnel port is 8443", 1);
 
-  assert.deepEqual(factOf(log, id), { id, project: "/dev/app", fact: "the tunnel port is 8443", sources: [1] });
+  assert.deepEqual({ ...factOf(log, id), written_at: undefined }, { id, project: "/dev/app", fact: "the tunnel port is 8443", written_at: undefined, superseded_by: null, sources: [1] });
   assert.deepEqual(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH 'port'").rows.map((row) => row.rowid), [id]);
 });
 
@@ -41,7 +41,7 @@ test("a fact changed or deleted by a query is found by what it says now", () => 
   const log = logSaying("the tunnel listens on 8443");
   const id = note(log, "the tunnel port is 8080", 1);
 
-  assert.deepEqual(runQuery(log, `UPDATE facts SET fact = 'the tunnel port is 8443' WHERE id = ${id}`), { changes: 1 });
+  assert.deepEqual(runQuery(log, `UPDATE facts SET fact = 'the tunnel port is 8443' WHERE id = ${id}`), { changes: 1, wrote: true });
   assert.equal(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH '8080'").rows.length, 0);
   assert.equal(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH '8443'").rows.length, 1);
 
@@ -54,7 +54,7 @@ test("a fact changed or deleted by a query is found by what it says now", () => 
 test("a query may not change the sessions' record or the log's shape", () => {
   const log = logSaying("the tunnel listens on 8443");
 
-  for (const sql of ["UPDATE events SET content = 'nothing'", "DELETE FROM sessions", "DROP TABLE facts", "CREATE TABLE notes (x)", "PRAGMA foreign_keys = OFF"]) {
+  for (const sql of ["UPDATE events SET content = 'nothing'", "DELETE FROM sessions", "DROP TABLE facts", "CREATE TABLE notes (x)", "PRAGMA foreign_keys = OFF", "INSERT INTO accesses VALUES (1, 'me', '2099-01-01')"]) {
     assert.throws(() => runQuery(log, sql), /not authorized/, sql);
   }
   assert.ok(runQuery(log, "PRAGMA table_info(facts)").rows.some((column) => column.name === "fact"));
@@ -74,4 +74,25 @@ test("a secret written into a fact is masked before it is stored", () => {
   const id = note(log, `deploy with GITHUB_TOKEN=${token}`, 1);
 
   assert.equal(factOf(log, id).fact, "deploy with GITHUB_TOKEN=[masked: github-pat]");
+});
+
+test("a fact superseded by a query names the fact that replaced it, and the change waits for the cache", () => {
+  const log = logSaying("the tunnel listens on 8443");
+  const old = note(log, "the tunnel port is 8080", 1);
+  const replacement = note(log, "the tunnel port is 8443", 1);
+
+  runQuery(log, `UPDATE facts SET superseded_by = ${replacement} WHERE id = ${old}`);
+
+  assert.equal(factOf(log, old).superseded_by, replacement);
+  assert.deepEqual(log.prepare("SELECT fact_id, project FROM fact_changes").all().map((row) => ({ ...row })), [{ fact_id: old, project: "/dev/app" }]);
+});
+
+test("deleting a fact takes the record of its look-ups with it", () => {
+  const log = logSaying("the tunnel listens on 8443");
+  const id = note(log, "the tunnel port is 8443", 1);
+  log.prepare("INSERT INTO accesses VALUES (?, 'reader', '2026-12-03')").run(id);
+
+  runQuery(log, `DELETE FROM facts WHERE id = ${id}`);
+
+  assert.deepEqual(log.prepare("SELECT * FROM accesses").all(), []);
 });
