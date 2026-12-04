@@ -49,7 +49,13 @@ export async function startRedis(t) {
   const socket = join(dir, "redis.sock");
   const server = spawn("redis-server", ["--port", "0", "--unixsocket", socket, "--save", "", "--dir", dir], { stdio: "ignore" });
   t.after(() => server.kill());
-  while (!existsSync(socket)) await sleep(20);
+  let failure;
+  server.on("error", (error) => (failure = error));
+  server.on("exit", (code) => (failure ??= new Error(`redis-server exited with ${code}`)));
+  while (!existsSync(socket)) {
+    if (failure) throw failure;
+    await sleep(20);
+  }
   return redisAt("-s", socket);
 }
 
