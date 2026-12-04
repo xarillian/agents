@@ -4,7 +4,8 @@ import { maskSecrets } from "./mask.mjs";
 import { projectOf } from "./project.mjs";
 
 export function ingest(log, harness, { sessionId, transcript, cwd }) {
-  for (const source of harness.sources(transcript, sessionId)) {
+  const logged = (file) => watermark(log, file) > 0;
+  for (const source of harness.sources(transcript, sessionId, logged)) {
     ingestSource(log, harness, { ...source, cwd });
   }
 }

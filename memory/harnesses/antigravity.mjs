@@ -18,10 +18,13 @@ function current() {
   return null;
 }
 
-/** Prefer `transcript_full.jsonl` when present because `transcript.jsonl` truncates long content. */
-function sources(transcript, sessionId) {
+/**
+ * Prefer `transcript_full.jsonl` when present because `transcript.jsonl` truncates long content,
+ * unless the session was already logged from the truncated one: switching would log its events twice.
+ */
+function sources(transcript, sessionId, logged) {
   const full = join(dirname(transcript), "transcript_full.jsonl");
-  return [{ file: existsSync(full) ? full : transcript, sessionId }];
+  return [{ file: existsSync(full) && !logged(transcript) ? full : transcript, sessionId }];
 }
 
 /** Drop system-injected steps (hook output, reminders, history markers) to avoid re-logging prompts/context. */

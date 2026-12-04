@@ -245,6 +245,19 @@ test("prefers transcript_full.jsonl over transcript.jsonl for Antigravity when p
   assert.deepEqual(contents(log, "g1").map((event) => event.content), ["justfile: tunnel port 8443"]);
 });
 
+test("keeps an Antigravity session on transcript.jsonl once logged from it, so a later transcript_full.jsonl logs nothing twice", () => {
+  const log = emptyLog();
+  const dir = scratch();
+  const session = { sessionId: "g1", transcript: jsonl(join(dir, "transcript.jsonl"), antigravitySteps.slice(0, 1)), cwd: scratch() };
+  ingest(log, antigravity, session);
+
+  jsonl(join(dir, "transcript_full.jsonl"), antigravitySteps);
+  appendFileSync(session.transcript, jsonlText(antigravitySteps.slice(1)));
+  ingest(log, antigravity, session);
+
+  assert.deepEqual(contents(log, "g1").map((event) => event.kind), ["user", "assistant", "tool_call", "tool_call", "tool_result", "tool_result"]);
+});
+
 test("parses Antigravity hook payloads and emits allow decision for Stop hooks", () => {
   const payload = {
     hookEventName: "Stop", conversationId: "g1", cwd: "", workspacePaths: ["/workspace/project"],
