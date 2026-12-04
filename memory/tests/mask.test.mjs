@@ -26,6 +26,13 @@ test("masks password assignments without altering ordinary uses of the word", ()
   assert.equal(elsewhere, texts[2]);
 });
 
+test("masks the whole line of a token hidden in base64 and keeps the lines around it", () => {
+  const encoded = Buffer.from(`GITHUB_TOKEN=${token()}\n`).toString("base64");
+  const texts = ["kind: Secret", `data:\n  env: ${encoded}\ntype: Opaque`, "last"];
+
+  assert.deepEqual(maskSecrets(texts), ["kind: Secret", "data:\n[masked: github-pat]\ntype: Opaque", "last"]);
+});
+
 test("returns clean texts unchanged", () => {
   const texts = ["", "which port does the tunnel use?", "8443"];
 
