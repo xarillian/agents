@@ -80,6 +80,27 @@ test("skips virtual sub-calls in Code Mode so only the enclosing script call and
   ]);
 });
 
+test("logs a message the user typed mid-turn as a user event, but not queued messages from anyone else", () => {
+  const log = emptyLog();
+  const queued = (prompt, origin) => ({ type: "attachment", timestamp: at, attachment: { type: "queued_command", prompt, commandMode: "prompt", origin } });
+  const transcript = jsonl(join(scratch(), "s1.jsonl"), [
+    claudeSaid("user", "which port does the tunnel use?"),
+    queued("check the firewall too", { kind: "human" }),
+    queued("[Subagent hand-back] port 8443", { kind: "peer", name: "web-fetch" }),
+    queued("<task-notification>build done</task-notification>", { kind: "task-notification" }),
+    { type: "attachment", timestamp: at, attachment: { type: "date", date: "2026-12-03" } },
+    claudeSaid("assistant", [{ type: "text", text: "8443, and the firewall allows it." }]),
+  ]);
+
+  ingest(log, claude, { sessionId: "s1", transcript, cwd: scratch() });
+
+  assert.deepEqual(contents(log, "s1"), [
+    { kind: "user", tool: null, content: "which port does the tunnel use?" },
+    { kind: "user", tool: null, content: "check the firewall too" },
+    { kind: "assistant", tool: null, content: "8443, and the firewall allows it." },
+  ]);
+});
+
 test("masks secrets in tool results before indexing", () => {
   const log = emptyLog();
   const token = fakeToken();
