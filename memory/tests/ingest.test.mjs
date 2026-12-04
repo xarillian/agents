@@ -128,12 +128,14 @@ test("a pi session file becomes events, without its system prompt or compaction 
 
 const antigravitySteps = [
   { step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: at, content: "<USER_REQUEST>\nwhich port does the tunnel use?\n</USER_REQUEST>" },
-  { step_index: 1, source: "SYSTEM", type: "CONVERSATION_HISTORY", status: "DONE", created_at: at },
-  { step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at, content: "I will search for the port.", tool_calls: [{ name: "grep_search", args: { Query: "tunnel" } }] },
-  { step_index: 3, source: "MODEL", type: "GREP_SEARCH", status: "DONE", created_at: at, content: "justfile: tunnel port 8443" },
+  { step_index: 1, source: "SYSTEM_SDK", type: "SYSTEM_MESSAGE", status: "DONE", created_at: at, content: "<SYSTEM_MESSAGE>\nThe following system message was injected by a SessionStart hook\n</SYSTEM_MESSAGE>" },
+  { step_index: 2, source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", created_at: at, content: "I will search for the port.", tool_calls: [{ name: "grep_search", args: { Query: "tunnel" } }, { name: "read_file", args: { Path: "justfile" } }] },
+  { step_index: 3, source: "MODEL", type: "GENERIC", status: "DONE", created_at: at, content: "justfile: tunnel port 8443" },
+  { step_index: 4, source: "MODEL", type: "GENERIC", status: "DONE", created_at: at, content: "tunnel:\n  ssh -L 8443" },
+  { step_index: 5, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", created_at: at, content: null },
 ];
 
-test("an Antigravity transcript becomes events, a tool's result named by its step type", () => {
+test("an Antigravity transcript becomes events, each result named by the call that asked for it and the system's steps left out", () => {
   const log = emptyLog();
   const transcript = jsonl(join(scratch(), "transcript.jsonl"), antigravitySteps);
 
@@ -143,7 +145,9 @@ test("an Antigravity transcript becomes events, a tool's result named by its ste
     { kind: "user", tool: null, content: "<USER_REQUEST>\nwhich port does the tunnel use?\n</USER_REQUEST>" },
     { kind: "assistant", tool: null, content: "I will search for the port." },
     { kind: "tool_call", tool: "grep_search", content: '{"Query":"tunnel"}' },
-    { kind: "tool_result", tool: "GREP_SEARCH", content: "justfile: tunnel port 8443" },
+    { kind: "tool_call", tool: "read_file", content: '{"Path":"justfile"}' },
+    { kind: "tool_result", tool: "grep_search", content: "justfile: tunnel port 8443" },
+    { kind: "tool_result", tool: "read_file", content: "tunnel:\n  ssh -L 8443" },
   ]);
 });
 

@@ -24,25 +24,36 @@ function sources(transcript, sessionId) {
   return [{ file: existsSync(full) ? full : transcript, sessionId }];
 }
 
-/** Any step that is not the user's, the model's, or a history marker is a tool reporting back. */
+/**
+ * The system's steps restate hook output, reminders and history markers; only what was said and done is an event.
+ * Any other step of the model's is a tool reporting back.
+ */
 function events(record) {
+  if (record.source !== "USER_EXPLICIT" && record.source !== "MODEL") return [];
   return eventsOf(record).map((event) => ({ ...event, at: record.created_at }));
 }
 
+/**
+ * A result does not name its tool or its call, but each call's result is the step right after the
+ * results of the calls before it, so a step's index is the id that pairs them.
+ */
 function eventsOf(record) {
   switch (record.type) {
-    case "CONVERSATION_HISTORY":
-      return [];
     case "USER_INPUT":
       return said("user", record.content);
     case "PLANNER_RESPONSE":
       return [
         ...said("thinking", record.thinking),
         ...said("assistant", record.content),
-        ...(record.tool_calls ?? []).map((call) => ({ kind: "tool_call", tool: call.name, content: JSON.stringify(call.args) })),
+        ...(record.tool_calls ?? []).map((call, index) => ({
+          kind: "tool_call",
+          tool: call.name,
+          callId: String(record.step_index + 1 + index),
+          content: JSON.stringify(call.args),
+        })),
       ];
     default:
-      return said("tool_result", record.content).map((result) => ({ ...result, tool: record.type }));
+      return said("tool_result", record.content).map((result) => ({ ...result, callId: String(record.step_index) }));
   }
 }
 
