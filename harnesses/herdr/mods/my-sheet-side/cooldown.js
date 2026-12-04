@@ -1,4 +1,4 @@
-// Quota cooldown tracking, pool aggregation, and tooltip formatting for my-agents.
+// Quota cooldown tracking, pool aggregation, and tooltip formatting for the agents list.
 
 const POOL_RETENTION_MS = 7 * 86_400_000;
 const CLAUDE_ACCOUNT_WINDOWS = ["five_hour", "seven_day"];

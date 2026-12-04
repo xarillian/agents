@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { agentTitle, rowDisplay } from "../mods/my-agents/row.js";
+import { agentTitle, rowDisplay } from "../mods/my-sheet-side/row.js";
 
-describe("herdr my-agents row helpers", () => {
+describe("herdr agents list row helpers", () => {
   it("uses agent.title label for Antigravity over empty, shell, or default tab titles", () => {
     const lead = {
       address: "t18",

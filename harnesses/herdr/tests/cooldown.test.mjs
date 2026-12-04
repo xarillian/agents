@@ -7,12 +7,12 @@ import {
   cooldownFor,
   cooldownTooltip,
   mergePoolUsage,
-} from "../mods/my-agents/cooldown.js";
+} from "../mods/my-sheet-side/cooldown.js";
 
 const NOW = Date.UTC(2026, 10, 26, 21, 0, 0);
 const HOUR = 3_600_000;
 
-describe("herdr my-agents cooldown helpers", () => {
+describe("herdr agents list cooldown helpers", () => {
   it("propagates pool cooldown to sibling agents in the same pool on the same machine", () => {
     const pools = {};
     const t3 = {

@@ -1,4 +1,4 @@
-// Pure title and subtitle formatting helpers for my-agents.
+// Pure title and subtitle formatting helpers for the agents list.
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
 // after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
