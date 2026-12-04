@@ -17,7 +17,7 @@ export function cacheCard(table: Table, ledger: Ledger, isPinned: boolean) {
   return card(table, title, [...graph, tokens(ledger)])
 }
 
-/** Four rows of eighth blocks, top row first; neighbouring bars alternate shade so single requests stay countable. */
+/** Render four rows of eighth-block bars, alternating dimness so adjacent requests stay distinct. */
 function plot(samples: readonly number[]): Run[][] {
   const rows: Run[][] = []
   for (let row = ROWS - 1; row >= 0; row--) {

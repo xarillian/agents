@@ -10,8 +10,7 @@ warn() {
   warnings="${warnings:+$warnings }$1"
 }
 
-# Being offline is not drift. If the fetch fails, the check compares against
-# the last upstream it fetched.
+# Continue if offline and compare against the last fetched upstream state.
 git -C "$repo" fetch --quiet 2>/dev/null
 behind=$(git -C "$repo" rev-list --count 'HEAD..@{upstream}' 2>/dev/null)
 if [ "${behind:-0}" -gt 0 ]; then

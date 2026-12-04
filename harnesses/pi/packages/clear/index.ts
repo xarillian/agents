@@ -5,7 +5,7 @@ type ModelReference = { provider: string; id: string };
 
 const NEW_COMMAND = "new";
 
-/** A replacement session resolves its model from settings, so the model in play is handed forward here: the extension instance does not survive the switch, but the module does. */
+/** Preserve the active model across `/clear` because `newSession()` otherwise reloads the default model from settings. */
 let carriedModel: ModelReference | undefined;
 
 export default function (pi: ExtensionAPI) {

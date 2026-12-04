@@ -1,47 +1,51 @@
-import { EVERYWHERE, factsIn, RedisUnavailable, scopeTitle } from "./facts.mjs";
-import { readerCount } from "./recall.mjs";
+import { hotIn, pinnedIn, RedisUnavailable, scopeTitle } from "./cache.mjs";
+import { EVERYWHERE } from "./log.mjs";
 
-/** A wrong fact reaches every session until someone notices, so few are injected. */
-export const FACTS_PER_SCOPE = 10;
+/** Cap pins per scope so a stale or wrong fact does not bloat every session's prompt. */
+export const PINNED_PER_SCOPE = 5;
 
-const INSTRUCTIONS = `Past sessions on this machine are kept in a searchable log. Search it before asking the user for something an earlier session may have settled.
-- \`~/.agents/bin/memory search "<words>"\` finds events in this project; add \`--everywhere\` for all projects.
-- \`~/.agents/bin/memory read <id>\` prints an event, \`query "<sql>"\` runs read-only SQL, and \`describe\` shows the tables.
-- \`~/.agents/bin/memory remember <key> "<fact>" --from <event ids>\` stores a fact for later sessions; \`forget <key>\` removes one.`;
+const MEMORY = "~/.agents/bin/memory";
 
-/** What a session is told as it starts: that the log exists, and the facts most worth not looking up again. */
-export function sessionContext({ log, redis, project }) {
-  return [INSTRUCTIONS, ...factSections({ log, redis, project })].join("\n\n");
+function instructions(project) {
+  return `Past sessions on this machine are kept in a SQLite log, which holds what earlier sessions saw and settled. This project is ${project}.
+- \`${MEMORY} search "<words>"\` shows snippets around matching facts and events (FTS5 syntax; quote words with punctuation). \`read <event id> [--around n]\` reads an event and its neighbours, and \`read <fact id> --fact\` reads a fact. Read a window instead of a full session.
+- \`list\` shows recent sessions with titles and opening prompts, \`candidates\` surfaces frequently read events with no fact yet, and \`describe\` shows the schema and stats.
+- \`${MEMORY} record "<fact>" --from <event ids> [--everywhere] [--supersedes <fact id>] [--pin]\` stores a durable fact citing its source events. \`facts\` is append-only; supersede outdated facts instead of editing or deleting them.
+- \`query "<sql>"\` runs one SQL statement; writes are limited to inserting \`facts\`/\`fact_sources\` or setting \`facts.superseded_by\`.
+- Frequently read facts are injected at session start. \`memory pin <fact id>\` pins a fact regardless of access count, \`forget <fact id>\` unpins it, and \`pinned\` lists active facts.`;
 }
 
-/** The facts a project sees, its own and the everywhere ones: those whose sources the most sessions went looking for first, then the newest. */
-export function factsByScope(log, redis, project) {
+export function sessionContext({ redis, project }) {
+  return [instructions(project), ...factSections(redis, project)].join("\n\n");
+}
+
+export function shownByScope(redis, project) {
   return [EVERYWHERE, project]
-    .map((scope) => ({ scope, facts: ranked(log, factsIn(redis, scope)) }))
-    .filter(({ facts }) => facts.length > 0);
+    .map((scope) => ({ scope, pinned: pinnedIn(redis, scope).slice(0, PINNED_PER_SCOPE), hot: hotIn(redis, scope) }))
+    .filter(({ pinned, hot }) => pinned.length + hot.length > 0);
 }
 
-export function factLine(fact) {
-  return `- ${fact.key}: ${fact.value} [events ${fact.sources.join(", ")}]`;
+export function pinnedLine({ id, fact, sources }) {
+  const cited = sources.length > 0 ? ` [events ${sources.join(", ")}]` : "";
+  return `- [fact ${id}, pinned] ${fact}${cited}`;
 }
 
-function ranked(log, facts) {
-  return facts
-    .map((fact) => ({ ...fact, readers: readerCount(log, fact.sources) }))
-    .sort((a, b) => b.readers - a.readers || b.written_at.localeCompare(a.written_at));
+export function hotLine({ id, fact, sources, sessions }) {
+  const cited = sources.length > 0 ? ` [events ${sources.join(", ")}]` : "";
+  return `- [fact ${id}, looked up in ${sessions} ${sessions === 1 ? "session" : "sessions"}] ${fact}${cited}`;
 }
 
-function factSections({ log, redis, project }) {
+function factSections(redis, project) {
   let scopes;
   try {
-    scopes = factsByScope(log, redis, project);
+    scopes = shownByScope(redis, project);
   } catch (error) {
     if (!(error instanceof RedisUnavailable)) throw error;
-    return [`Stored facts are unavailable: ${error.message}.`];
+    return [`Facts from the log are unavailable: ${error.message}.`];
   }
   if (scopes.length === 0) return [];
   return [
-    "Facts from past sessions. Each cites the events it came from; read one if a fact looks wrong.",
-    ...scopes.map(({ scope, facts }) => [scopeTitle(scope), ...facts.slice(0, FACTS_PER_SCOPE).map(factLine)].join("\n")),
+    "Facts from the log. Each cites the events it came from; read them if a fact looks wrong.",
+    ...scopes.map(({ scope, pinned, hot }) => [scopeTitle(scope), ...pinned.map(pinnedLine), ...hot.map(hotLine)].join("\n")),
   ];
 }

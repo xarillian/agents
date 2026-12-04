@@ -11,7 +11,7 @@ Goal: Write a daily standup in enough detail to be useful, but concise enough to
 
 ## Workflow
 1. Ensure tools are in-place. A few are required to continue. If they are not present, stop. Required:
-   - Obsidian CLI: `obsidian`. You must use the CLI in order for sync to work.
+   - Obsidian CLI: `obsidian`. You must use the CLI for sync to work.
    - Google Calendar CLI or MCP
    - GitHub and/or GitLab CLI or MCPs
 2. Resolve the user's input. See: "## Input".

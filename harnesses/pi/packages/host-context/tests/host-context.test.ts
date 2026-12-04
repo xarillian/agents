@@ -10,34 +10,34 @@ const agents = join(root, "AGENTS.md");
 writeFileSync(join(root, "host-context.md"), "# Host Context\n\n**Time Zone:** `America/Regina`\n");
 mkdirSync(join(root, "profiles"));
 
-test("an import line becomes the imported file's text", () => {
+test("inlines @path import lines with target file content", () => {
 	const content = "# Engineering\n\n@./host-context.md\n";
 
 	assert.equal(inlineImports({ path: agents, content }), "# Engineering\n\n# Host Context\n\n**Time Zone:** `America/Regina`\n");
 });
 
-test("an import of a missing file stays as written", () => {
+test("keeps @path import line unchanged when target file is missing", () => {
 	const content = "@./missing.md\n";
 
 	assert.equal(inlineImports({ path: agents, content }), content);
 });
 
-test("an import of a directory stays as written", () => {
+test("keeps @path import line unchanged when target is a directory", () => {
 	const content = "@./profiles\n";
 
 	assert.equal(inlineImports({ path: agents, content }), content);
 });
 
-test("an @ inside a sentence is a mention, not an import", () => {
+test("ignores @ references mid-sentence", () => {
 	const content = "Ask @./host-context.md about it.\n";
 
 	assert.equal(inlineImports({ path: agents, content }), content);
 });
 
-test("a ~/ import resolves from the home directory", () => {
+test("resolves ~/ imports relative to the home directory", () => {
 	assert.equal(resolveImportPath("~/.agents/host-context.md", agents), join(homedir(), ".agents/host-context.md"));
 });
 
-test("a relative import resolves beside the importing file", () => {
+test("resolves relative imports against the importing file's directory", () => {
 	assert.equal(resolveImportPath("../host-context.md", "/home/me/.agents/profiles/AGENTS.md"), "/home/me/.agents/host-context.md");
 });

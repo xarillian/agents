@@ -8,9 +8,8 @@ const ITALIC_OFF = "\x1b[23m";
 const BG_OFF = "\x1b[49m";
 
 /**
- * pi's editor with quote lines tinted as blocks while they are written. The
- * editor offers no styling hook, so its drawn rows are restyled; a reset inside
- * a row (the cursor, other colours) is followed by the tint again.
+ * Subclasses pi's editor to tint quote lines because the editor exposes no line-styling hook.
+ * Re-applies the tint after inline ANSI resets (cursor or syntax tokens) on the row.
  */
 export class QuoteEditor extends CustomEditor {
 	constructor(

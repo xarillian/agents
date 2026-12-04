@@ -7,17 +7,17 @@ const suggestions = (prefix: string, values: string[]) => ({
 	items: values.map((value) => ({ value, label: value })),
 });
 
-test("a hidden command disappears from command-name completions", () => {
+test("removes hidden command from slash command completions", () => {
 	const filtered = withoutCommand(suggestions("/th", ["thinking", "themes"]), "thinking");
 
 	assert.deepEqual(filtered?.items.map((item) => item.value), ["themes"]);
 });
 
-test("hiding the only match leaves no completions at all", () => {
+test("returns null when hiding the only matching command", () => {
 	assert.equal(withoutCommand(suggestions("/thinking", ["thinking"]), "thinking"), null);
 });
 
-test("arguments and paths keep every completion, even one named like the hidden command", () => {
+test("leaves argument and file-path completions intact even if named like the hidden command", () => {
 	const argument = suggestions("/effort thi", ["thinking"]);
 	const path = suggestions("/home/me/thi", ["thinking"]);
 

@@ -20,7 +20,6 @@ export function remaining({ percentUsed }: SessionRateLimit): number {
   return Math.round(100 - Math.max(0, Math.min(100, percentUsed)))
 }
 
-/** Latest reset timestamp among exhausted windows, 0 when usage remains, or undefined when limits are unknown. */
 export function cooldownResetAt(limits: readonly SessionRateLimit[], now: number): number | undefined {
   if (limits.length === 0) return undefined
   const exhausted = limits

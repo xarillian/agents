@@ -7,9 +7,8 @@ const REUSE_SAMPLES = 64
 export const EMPTY_LEDGER: Ledger = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reuse: [] }
 
 /**
- * Adds one model request to the session's totals. Only the main conversation
- * charts cache reuse: a subagent's prompt is a cache of its own, and mixing
- * the two would make the graph saw up and down.
+ * Accumulate request totals. Only the main conversation feeds the cache-reuse chart
+ * because subagents maintain separate prompt caches and would add noise.
  */
 export function record(ledger: Ledger, usage: TurnUsage, isMainLoop: boolean): Ledger {
   const prompt = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens

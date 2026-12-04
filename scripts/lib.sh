@@ -1,4 +1,4 @@
-# Shared by setup.sh, update.sh and refresh.sh. Sourced, not run.
+# Shared helpers sourced by setup.sh, update.sh, and refresh.sh.
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -17,7 +17,6 @@ usage() {
     exit 1
 }
 
-# Sets PROFILE from a leading `--profile <name>`; the caller shifts past it.
 parse_profile() {
     [[ $# -ge 2 && "$1" == "--profile" ]] || usage
     PROFILE="$2"

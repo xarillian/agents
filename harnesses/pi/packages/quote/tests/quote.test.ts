@@ -12,43 +12,43 @@ const REPLY = [
 
 const quote = (selection: string) => withEllipses(selection, ["An older reply.", REPLY]);
 
-test("a whole sentence, with or without its full stop, needs no ellipsis", () => {
+test("omits ellipses for a complete sentence with or without its trailing period", () => {
 	assert.equal(quote("source has three producers and zero consumers."), "source has three producers and zero consumers.");
 	assert.equal(quote("Nothing in Chorus logs below Warn"), "Nothing in Chorus logs below Warn");
 });
 
-test("a fragment is marked where it was cut from its sentence", () => {
+test("adds ellipses at sentence boundaries where the selection was cut", () => {
 	assert.equal(quote("source has three producers"), "source has three producers…");
 	assert.equal(quote("zero consumers."), "…zero consumers.");
 	assert.equal(quote("three producers and"), "…three producers and…");
 });
 
-test("a list item or a clause after a colon begins where the quote begins", () => {
+test("treats list item starts and post-colon clauses as openings", () => {
 	assert.equal(quote("Keep the cache warm"), "Keep the cache warm…");
 	assert.equal(quote("it costs 2 GiB"), "it costs 2 GiB");
 });
 
-test("markdown in the reply does not hide the match", () => {
+test("matches reply text across stripped Markdown formatting", () => {
 	assert.equal(quote("in Chorus logs below Warn."), "…in Chorus logs below Warn.");
 });
 
-test("text found in no reply is quoted exactly as highlighted", () => {
+test("leaves selections not found in any reply unchanged", () => {
 	assert.equal(withEllipses("cargo build failed", [REPLY]), "cargo build failed");
 });
 
-test("into an empty editor the quote comes first, with a blank line left for the reply", () => {
+test("inserts quote first with trailing blank line into an empty editor", () => {
 	assert.equal(appendQuote("", "source has three producers."), "> source has three producers.\n\n");
 });
 
-test("after words already written the quote starts its own paragraph", () => {
+test("separates quote from preceding draft text as its own paragraph", () => {
 	assert.equal(appendQuote("two things first:", "one"), "\n\n> one\n\n");
 	assert.equal(appendQuote("before\n\n", "one"), "> one\n\n");
 });
 
-test("a highlight over several lines stays one quote, blank lines included", () => {
+test("quotes multi-line selections as one block including blank lines", () => {
 	assert.equal(appendQuote("", "The flow:\n\n1. parse"), "> The flow:\n>\n> 1. parse\n\n");
 });
 
-test("the offer shows the first line of a long highlight", () => {
+test("truncates multi-line offer previews to the first line", () => {
 	assert.equal(firstLine("one line\nand another"), "one line …");
 });

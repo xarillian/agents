@@ -31,7 +31,7 @@ async function sessionFiles(sessionDir: string): Promise<string[]> {
 	return entries.filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl")).map((entry) => join(sessionDir, entry.name));
 }
 
-/** A project gets its session folder on its first prompt, so a missing folder means no history yet. */
+/** Treat missing session folders as empty history because pi creates them on first prompt. */
 async function listDir(dir: string) {
 	try {
 		return await readdir(dir, { withFileTypes: true });
@@ -41,7 +41,7 @@ async function listDir(dir: string) {
 	}
 }
 
-/** Sessions run to hundreds of megabytes, so only lines that can hold a user prompt get parsed. */
+/** Pre-filter lines for `"role":"user"` before `JSON.parse` because session files grow to hundreds of MB. */
 async function promptsIn(file: string): Promise<Prompt[]> {
 	const lines = (await readFile(file, "utf8")).split("\n");
 	return lines.filter((line) => line.includes(USER_ROLE)).flatMap(promptOf);

@@ -44,7 +44,6 @@ const CATEGORY_INDENT = " ".repeat(LOGO_WIDTH + METADATA_GAP.length);
 
 const CHIP_INDENT = `${CATEGORY_INDENT}  `;
 
-/** Wraps `label` in an OSC 8 hyperlink to `path`, falling back to plain text for an unresolvable path. */
 const hyperlink = (label: string, path: string): string => {
 	try {
 		return `\x1b]8;;${pathToFileURL(path).href}\x1b\\${label}\x1b]8;;\x1b\\`;

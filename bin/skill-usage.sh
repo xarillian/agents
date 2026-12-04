@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Summarise our skills' usage across every profile: how often each fires,
-# when it last did, and which have never fired.
+# Summarize skill usage across profiles (invocation counts, last used date, and unused skills).
 set -euo pipefail
 shopt -s nullglob
 

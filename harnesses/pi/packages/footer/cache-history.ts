@@ -14,7 +14,6 @@ export interface TokenTotals {
 	cacheWrite: number;
 }
 
-/** What the cache card shows: reuse per request, and the session's token totals beneath it. */
 export interface CacheCard {
 	history: readonly number[];
 	totals: TokenTotals;

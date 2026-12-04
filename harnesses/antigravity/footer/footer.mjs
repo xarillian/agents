@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Resource-aware statusline for Antigravity CLI, matching the Claude and Pi footers.
 
 import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -26,16 +25,16 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
 
 export function renderFooter(payload = {}, options = {}) {
   const width = Math.max(1, (payload.terminal_width ?? 80) - FOOTER_INSET)
-  const figures = fittingFigures(payload, width)
+  const figures = fitMetrics(payload, width)
   const room = width - visibleWidth(figures) - SIDE_GAP
-  const place = fittingPlace(payload, options, room)
+  const place = fitLocation(payload, options, room)
   if (!place) return figures
 
   const gap = ' '.repeat(Math.max(SIDE_GAP, width - visibleWidth(figures) - visibleWidth(place)))
   return `${figures}${gap}${place}`
 }
 
-function fittingFigures(payload, width) {
+function fitMetrics(payload, width) {
   const percent = contextPercent(payload.context_window)
   const tint = percent !== undefined && percent > 90 ? error : percent !== undefined && percent > 70 ? warning : accent
   const value = tint(percent === undefined ? '?' : `${Math.round(percent)}%`)
@@ -108,7 +107,7 @@ function formatQuota(quota, model) {
   return warning(`◆ ${left.join(' ')}`)
 }
 
-function fittingPlace(payload, { home, branch }, room) {
+function fitLocation(payload, { home, branch }, room) {
   if (room <= 0) return ''
   const model = singleLine(payload.model?.display_name || payload.model?.id || '')
   const dir = payload.workspace?.current_dir || payload.cwd || ''
@@ -278,7 +277,6 @@ function readAnnotationTitle(payload, options = {}) {
       const title = parsePbtxtTitle(readFileSync(join(dir, 'annotations', `${id}.pbtxt`), 'utf8'))
       if (title) return title
     } catch {
-      // Try the next candidate app data directory.
     }
   }
   return ''

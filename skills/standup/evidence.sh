@@ -12,9 +12,7 @@ mailmap="$here/mailmap"
 main() {
     local entries touched
     entries="$(transcript_entries)"
-    # This skill's own repository holds my agent workflow, which I also
-    # change from other machines, so it is read even when no session here
-    # touched it.
+        # Always include this repo because workflow changes may have been pulled from other machines.
     touched="$({ jq -r '.cwd // empty' <<<"$entries"; echo "$PWD"; echo "$here"; } | repos)"
 
     echo "## Sessions ($start_date to $end_date, local time)"
@@ -94,8 +92,6 @@ summarize_sessions() {
     '
 }
 
-# Distinct repositories behind a list of directories. Worktrees share their
-# main repository's refs, so they collapse into it.
 repos() {
     sort -u | while read -r dir; do
         git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true
@@ -123,8 +119,6 @@ gitlab_hosts() {
     done | sed -E 's#^[a-z+]+://##; s#^[^@/]*@##; s#[:/].*##' | rg -v '^github\.com$' | sort -u || true
 }
 
-# Everything I did on a GitLab host besides pushing: MRs opened, approved,
-# merged, and closed, and comments counted per MR or issue.
 gitlab_events() {
     local host="$1" events names
     if ! events="$(glab api --hostname "$host" --paginate \
@@ -152,8 +146,6 @@ gitlab_events() {
     ' <<<"$events"
 }
 
-# What waits on whom: my MRs with GitLab's own verdict on why each is not
-# merged yet, and the reviews asked of me that I have not approved.
 gitlab_open_work() {
     local host="$1" me mr_line
     if ! me="$(glab api --hostname "$host" user | jq -r .username)"; then
@@ -193,8 +185,7 @@ github_activity() {
         || echo "gh could not search GitHub"
 }
 
-# GitLab bounds events by whole UTC days, exclusively, so ask for a day of
-# slack either side and trim to local time afterwards.
+# GitLab filters events by whole UTC days exclusively, so pad by one day on each side before filtering locally.
 shift_day() {
     jq -rn --arg day "$1" --argjson by "$2" '$day | strptime("%Y-%m-%d") | mktime + $by * 86400 | strftime("%Y-%m-%d")'
 }

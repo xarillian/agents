@@ -21,8 +21,8 @@ type FooterTheme = Pick<Theme, "fg">;
 
 export function renderFooter(state: FooterState, width: number, theme: FooterTheme): string[] {
 	if (width <= 0) return [""];
-	const figures = fittingFigures(state, width, theme);
-	const place = fittingPlace(state, width - visibleWidth(figures) - 4, theme);
+	const figures = fitMetrics(state, width, theme);
+	const place = fitLocation(state, width - visibleWidth(figures) - 4, theme);
 	const gap = " ".repeat(Math.max(4, width - visibleWidth(figures) - visibleWidth(place)));
 	const lines = [truncateToWidth(place ? figures + gap + place : figures, width)];
 	if (state.statuses.size) {
@@ -32,7 +32,7 @@ export function renderFooter(state: FooterState, width: number, theme: FooterThe
 	return lines;
 }
 
-function fittingFigures(state: FooterState, width: number, theme: FooterTheme): string {
+function fitMetrics(state: FooterState, width: number, theme: FooterTheme): string {
 	const percent = state.contextPercent;
 	const tone = percent !== null && percent > 90 ? "error" : percent !== null && percent > 70 ? "warning" : "accent";
 	const value = theme.fg(tone, percent === null ? "?" : `${Math.round(percent)}%`);
@@ -49,8 +49,7 @@ function fittingFigures(state: FooterState, width: number, theme: FooterTheme): 
 	return candidates.find((line) => visibleWidth(line) <= width) ?? truncateToWidth(candidates.at(-1)!, width);
 }
 
-/** Where the session runs and on what model, in the room the figures leave; the location gives way first. */
-function fittingPlace(state: FooterState, room: number, theme: FooterTheme): string {
+function fitLocation(state: FooterState, room: number, theme: FooterTheme): string {
 	const muted = (text: string) => theme.fg("muted", text);
 	const model = theme.fg("text", singleLine(state.model)) + (state.thinking ? muted(` · ${state.thinking}`) : "");
 	const providerModel = state.provider ? muted(`${singleLine(state.provider)}/`) + model : model;
@@ -73,7 +72,11 @@ export function formatTokens(count: number): string {
 function homePath(cwd: string, home?: string): string {
 	if (!home) return cwd;
 	const suffix = relative(home, cwd);
-	return suffix === "" ? "~" : suffix !== ".." && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix) ? `~${sep}${suffix}` : cwd;
+	if (suffix === "") return "~";
+	if (suffix !== ".." && !suffix.startsWith(`..${sep}`) && !isAbsolute(suffix)) {
+		return `~${sep}${suffix}`;
+	}
+	return cwd;
 }
 
 function singleLine(value: string): string {

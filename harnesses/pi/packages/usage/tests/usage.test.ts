@@ -41,7 +41,6 @@ function screen(): UsageSnapshot {
 				provider: "openrouter",
 				name: "OpenRouter",
 				configured: true,
-				// Swept a while before the poll cadence last touched Claude, which the screen has to admit.
 				fetchedAt: AFTERNOON - 12 * 60_000,
 				credits: { state: "balance", amount: 10, currency: "USD", decimals: 2 },
 			},
@@ -56,12 +55,12 @@ test("renders fixed-width remaining bars", () => {
 	assert.equal(remainingBar(60, "claude"), "[◆◆◆◆◆◆◇◇◇◇]");
 });
 
-test("leaves a multiline title alone, since freshness now belongs to each provider", () => {
+test("preserves multiline headings returned by custom styles", () => {
 	const style = { ...plainStyle, heading: () => "USAGE\nUSAGE" };
 	assert.equal(usageLines(screen(), style, AFTERNOON)[0], "USAGE\nUSAGE");
 });
 
-test("dates each provider separately, because a sweep and the poll cadence land at different times", () => {
+test("displays per-provider fetch age independently", () => {
 	assert.deepEqual(usageLines(screen(), plainStyle, AFTERNOON), [
 		"Usage",
 		"",
@@ -76,19 +75,19 @@ test("dates each provider separately, because a sweep and the poll cadence land 
 	]);
 });
 
-test("ages every timestamp as the entry scrolls back, rather than freezing at fetch time", () => {
+test("computes relative fetch age and reset countdowns against the passed clock", () => {
 	const lines = usageLines(screen(), plainStyle, AFTERNOON + 12 * 60_000);
 	assert.equal(lines[2], "◆ Claude Code · updated 12m ago");
 	assert.equal(lines[7], "◇ OpenRouter · updated 24m ago");
 	assert.match(lines[3]!, /resets in 44m \(3:56 pm\)/);
 });
 
-test("says nothing about age for an entry saved before results carried their own timestamp", () => {
+test("omits age suffix when fetchedAt is absent", () => {
 	const legacy = { results: [{ provider: "openrouter", name: "OpenRouter", configured: true } as unknown as UsageResult] };
 	assert.equal(usageLines(legacy, plainStyle, AFTERNOON)[2], "◇ OpenRouter");
 });
 
-test("keeps a provider you configured but could not reach, so the failure stays visible", () => {
+test("displays unavailable status for configured providers that fail to fetch", () => {
 	const snapshot: UsageSnapshot = {
 		results: [{ provider: "openrouter", name: "OpenRouter", configured: true, fetchedAt: AFTERNOON, unavailable: "request failed" }],
 	};
@@ -100,7 +99,7 @@ test("keeps a provider you configured but could not reach, so the failure stays 
 	]);
 });
 
-test("discovers any window that names its own span, so a renamed key cannot silently drop a bar", () => {
+test("normalizes arbitrary duration-named quota windows", () => {
 	const data = normalize("claude", {
 		seven_day_opus: { utilization: 38 },
 		five_hour: { utilization: 13 },
@@ -118,7 +117,7 @@ test("discovers any window that names its own span, so a renamed key cannot sile
 	});
 });
 
-test("ignores unnamed buckets and the extra-usage block, which only look like windows", () => {
+test("ignores non-window objects that happen to carry utilization", () => {
 	assert.deepEqual(
 		normalize("claude", {
 			five_hour: { utilization: 13 },
@@ -130,7 +129,7 @@ test("ignores unnamed buckets and the extra-usage block, which only look like wi
 	);
 });
 
-test("scales Anthropic's minor units by their exponent and keeps the account's own currency", () => {
+test("scales Anthropic minor currency units by exponent", () => {
 	assert.deepEqual(
 		normalize("claude", { spend: { enabled: true, balance: { amount_minor: 14_000, currency: "CAD", exponent: 2 } } }),
 		{ credits: { state: "balance", amount: 140, currency: "CAD", decimals: 2 } },
@@ -141,7 +140,7 @@ test("scales Anthropic's minor units by their exponent and keeps the account's o
 	);
 });
 
-test("says why usage credits are off, rather than leaving a bare switch", () => {
+test("includes disabled reason when usage credits are off", () => {
 	assert.deepEqual(
 		normalize("claude", { spend: { enabled: false, balance: null, disabled_reason: "out_of_credits" } }),
 		{ credits: { state: "off", reason: "out of credits" } },
@@ -149,7 +148,7 @@ test("says why usage credits are off, rather than leaving a bare switch", () => 
 	assert.deepEqual(normalize("claude", { spend: { enabled: false, balance: null } }), { credits: { state: "off" } });
 });
 
-test("shows OpenRouter account credits remaining without inventing quota semantics", () => {
+test("normalizes OpenRouter credit balance", () => {
 	const balance = (amount: number) => ({ state: "balance", amount, currency: "USD", decimals: 2 });
 	assert.deepEqual(normalize("openrouter", { data: { total_credits: 14.6, total_usage: 1.2 } }), { credits: balance(13.4) });
 	assert.deepEqual(normalize("openrouter", { data: { total_credits: 1, total_usage: 2 } }), { credits: balance(0) });
@@ -203,7 +202,7 @@ test("starts all provider requests concurrently and keeps successes after a fail
 	]);
 });
 
-test("reports each missing credential without making a request, and shows an empty screen", async () => {
+test("skips requests and output for unconfigured providers", async () => {
 	let requests = 0;
 	const snapshot = await collectUsage({}, async () => {
 		requests++;

@@ -18,20 +18,20 @@ const { createAnimatedGradient, renderGradient } = await import("../../startup/g
 const { createAnimatedLogo, LOGO_WIDTH } = await import("../../startup/logo.ts");
 const { stripTerminalSequences, visibleWidth } = await import("@earendil-works/pi-tui");
 
-test("a verb spans the logo's pink, violet, and cyan palette", () => {
+test("renders gradient across the pink, violet, and cyan palette", () => {
 	assert.equal(renderGradient(["ABC"], 0, true)[0],
 		"\x1b[38;2;248;79;204mA\x1b[39m\x1b[38;2;147;98;244mB\x1b[39m\x1b[38;2;0;219;228mC\x1b[39m");
 	assert.equal(renderGradient(["ABC"], 0, false)[0],
 		"\x1b[38;5;206mA\x1b[39m\x1b[38;5;99mB\x1b[39m\x1b[38;5;44mC\x1b[39m");
 });
 
-test("the gradient and shine move and repeat together every twelve seconds", () => {
+test("cycles gradient and shine cleanly every twelve seconds", () => {
 	const first = renderGradient(["Considering…"], 0, true);
 	assert.notDeepEqual(renderGradient(["Considering…"], 1000, true), first);
 	assert.deepEqual(renderGradient(["Considering…"], 12000, true), first);
 });
 
-test("colouring preserves every verb, its width, and its ellipsis", () => {
+test("preserves text, width, and ellipsis across all spinner verbs", () => {
 	for (const verb of SPINNER_VERBS) {
 		for (const trueColor of [true, false]) {
 			const message = `${verb}…`;

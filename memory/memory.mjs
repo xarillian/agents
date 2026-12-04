@@ -1,46 +1,70 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { factLine, factsByScope, sessionContext } from "./context.mjs";
-import { EVERYWHERE, forget, RedisUnavailable, redisAt, remember, scopeTitle } from "./facts.mjs";
+import { forget, pin, RedisUnavailable, redisAt, scopeTitle } from "./cache.mjs";
+import { hotLine, pinnedLine, sessionContext, shownByScope } from "./context.mjs";
 import { currentSession, harnesses } from "./harnesses/index.mjs";
 import { ingest, startSession } from "./ingest.mjs";
-import { openLog, openLogReadOnly } from "./log.mjs";
-import { maskSecrets } from "./mask.mjs";
+import { EVERYWHERE, factOf, openLog, recordFact } from "./log.mjs";
 import { projectOf } from "./project.mjs";
-import { describe, eventWindow, missingEvents, readerCount, recordRead, search } from "./recall.mjs";
+import { runQuery } from "./query.mjs";
+import {
+  activeFactsCiting,
+  describe,
+  eventReadSessions,
+  eventWindow,
+  factsCiting,
+  hotUncitedEvents,
+  listSessions,
+  recordAccess,
+  recordEventRead,
+  search,
+  supersedes,
+} from "./recall.mjs";
+import { HOT_DAYS, syncCache } from "./sync.mjs";
 
 const LOG_PATH = join(import.meta.dirname, "..", "insights", "memory.db");
 const redis = redisAt();
 
-/** An event that this many sessions have opened is worth storing as a fact. */
-const READERS_WORTH_A_FACT = 3;
+const DAY_MS = 86_400_000;
 const FOCUS_CHARS = 20_000;
 const NEIGHBOUR_CHARS = 400;
 const QUERY_CHARS = 40_000;
+const PREVIEW_CHARS = 120;
+const CANDIDATE_CHARS = 140;
 
-const USAGE = `memory: search and recall past agent sessions
+const USAGE = `memory: session log and facts
 
-  memory search "<words>" [--everywhere] [--kind <kind>] [--since <date>] [--limit <n>]
+  memory search "<words>" [--everywhere] [--limit <n>]
   memory read <event id> [--around <n>]
-  memory query "<sql>"
+  memory read <fact id> --fact
+  memory list [--everywhere] [--since <date>] [--limit <n>]
+  memory candidates [--everywhere] [--min <n>] [--limit <n>]
+  memory record "<fact>" --from <event ids> [--everywhere] [--supersedes <fact id>] [--pin] [--expires <days>]
   memory describe
-  memory remember <key> "<fact>" --from <event ids> [--everywhere] [--expires <days>]
-  memory forget <key> [--everywhere]
-  memory facts
+  memory query "<sql>"
+  memory pin <fact id> [--expires <days>]
+  memory forget <fact id> [--everywhere]
+  memory pinned
 
-Search takes SQLite FTS5 syntax: words, "quoted phrases", AND, OR, NOT, prefix*.
-Search, remember, forget and facts work on the current project unless --everywhere is given.`;
+Search uses SQLite FTS5 syntax: words, "quoted phrases", AND, OR, NOT, prefix*.
+Search, list, candidates, and pinned scope to the current project unless --everywhere is passed.
+Facts are append-only: record new facts with citations and supersede outdated ones with --supersedes or facts.superseded_by.
+Query runs one SQL statement; writes are limited to inserting facts/fact_sources or setting facts.superseded_by.
+New sessions receive pinned facts and the most-read facts for their project.`;
 
 const commands = {
   search: searchLog,
-  read: readEvent,
-  query: queryLog,
+  read: readLog,
+  list: listLog,
+  candidates: listCandidates,
+  record: recordFactCommand,
   describe: describeLog,
-  remember: rememberFact,
+  query: queryLog,
+  pin: pinFact,
   forget: forgetFact,
-  facts: listFacts,
+  pinned: listShown,
   ingest: ingestFromHook,
   context: contextForHook,
 };
@@ -49,11 +73,14 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     everywhere: { type: "boolean", default: false },
-    kind: { type: "string" },
-    since: { type: "string" },
     limit: { type: "string", default: "10" },
+    since: { type: "string" },
     around: { type: "string", default: "0" },
+    fact: { type: "boolean", default: false },
     from: { type: "string" },
+    supersedes: { type: "string" },
+    pin: { type: "boolean", default: false },
+    min: { type: "string", default: "2" },
     expires: { type: "string" },
     harness: { type: "string" },
   },
@@ -73,98 +100,192 @@ try {
 
 function searchLog(query) {
   if (!query) throw new Error("give the words to search for");
-  const log = currentLog();
-  const project = options.everywhere ? null : projectOf(process.cwd());
-  const matches = matchesFor(log, { query, project, kind: options.kind, since: options.since, limit: Number(options.limit) });
-
-  if (matches.length === 0) {
+  const { log } = currentLog();
+  const project = options.everywhere ? null : currentProject();
+  const { facts, events } = searchWithFtsHint(log, { query, project, limit: Number(options.limit) });
+  if (facts.length + events.length === 0) {
     console.log(project ? `No matches in ${basename(project)}. Add --everywhere to search every project.` : "No matches.");
     return;
   }
-  for (const match of matches) {
-    console.log(`${heading(match)}\n    ${match.snippet.replace(/\s+/g, " ")}`);
+  for (const fact of facts) {
+    const replaced = fact.superseded_by ? `, superseded by fact ${fact.superseded_by}` : "";
+    console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}${replaced}\n    ${singleLine(fact.snippet)}`);
   }
+  for (const event of events) console.log(`${heading(event)}\n    ${singleLine(event.snippet)}`);
 }
 
-/** FTS5 reads a bare hyphen, dot or slash as query syntax, and its complaint does not say so. */
-function matchesFor(log, criteria) {
+/** FTS5 treats a bare hyphen, dot, or slash as query syntax, and its error message doesn't clarify that. */
+function searchWithFtsHint(log, criteria) {
   try {
     return search(log, criteria);
   } catch (error) {
-    throw new Error(`FTS5 could not read the query (${error.message}). Put words with punctuation in double quotes: '"feature-flag"'.`);
+    throw new Error(`FTS5 could not parse the query (${error.message}). Quote words with punctuation: '"feature-flag"'.`);
   }
 }
 
-function readEvent(id) {
-  const eventId = Number(id);
-  const log = currentLog();
+function readLog(id) {
+  if (!id) throw new Error("give the id of the event, or of the fact with --fact, to read");
+  if (options.fact) readFact(Number(id));
+  else readEvent(Number(id));
+}
+
+function readEvent(eventId) {
+  const { log, session } = currentLog();
   const window = eventWindow(log, eventId, Number(options.around));
-  if (window.length === 0) throw new Error(`no event ${id}`);
-
+  if (window.length === 0) throw new Error(`no event ${eventId}`);
   for (const event of window) {
-    console.log(`${heading(event)}\n${clip(event.content, event.id === eventId ? FOCUS_CHARS : NEIGHBOUR_CHARS)}\n`);
+    console.log(`${heading(event)}\n${truncateOutput(event.content, event.id === eventId ? FOCUS_CHARS : NEIGHBOUR_CHARS)}\n`);
   }
-  const reader = currentSession(process.env);
-  if (!reader) return;
-  recordRead(log, eventId, reader.sessionId, new Date().toISOString());
-  const readers = readerCount(log, [eventId]);
-  if (readers >= READERS_WORTH_A_FACT && !citedByAFact(log, eventId)) {
-    console.log(`${readers} sessions have looked this up. If it answered your question, store the answer: memory remember <key> "<fact>" --from ${eventId}`);
+  const now = new Date();
+  if (session) {
+    recordEventRead(log, eventId, session.sessionId, now.toISOString());
+    if (activeFactsCiting(log, eventId).length === 0) {
+      const readCount = eventReadSessions(log, eventId, hotSince(now));
+      if (readCount >= 2) {
+        console.log(`[read in ${readCount} sessions with no fact; distill with: memory record "<fact>" --from ${eventId}]`);
+      }
+    }
+  }
+  recordFactAccess(log, session, factsCiting(log, [eventId]));
+}
+
+function readFact(factId) {
+  const { log, session } = currentLog();
+  const fact = factOf(log, factId);
+  if (!fact) throw new Error(`no fact ${factId}`);
+  const replaced = supersedes(log, factId);
+  console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}  written ${formatDate(fact.written_at)}`);
+  console.log(fact.fact);
+  console.log(`cites events ${fact.sources.join(", ") || "none"}`);
+  if (fact.superseded_by) console.log(`superseded by fact ${fact.superseded_by}`);
+  if (replaced.length > 0) console.log(`supersedes fact ${replaced.join(", ")}`);
+  recordFactAccess(log, session, [factId]);
+}
+
+function listLog() {
+  const { log } = currentLog();
+  const project = options.everywhere ? null : currentProject();
+  for (const s of listSessions(log, { project, since: options.since, limit: Number(options.limit) })) {
+    const parent = s.parent_session_id ? `  (subagent of ${s.parent_session_id})` : "";
+    const title = s.title ? `  "${singleLine(s.title)}"` : "";
+    console.log(`${s.id}  ${formatDate(s.started_at)}  ${s.harness}  ${basename(s.project)}  ${s.events} events${parent}${title}`);
+    const prompt = previewText(s.first_prompt, PREVIEW_CHARS);
+    if (prompt) console.log(`    ${prompt}`);
   }
 }
 
-/** With Redis down there is nowhere to store a fact, so the event counts as spoken for. */
-function citedByAFact(log, eventId) {
-  try {
-    return factsByScope(log, redis, projectOf(process.cwd())).some(({ facts }) => facts.some((fact) => fact.sources.includes(eventId)));
-  } catch (error) {
-    if (!(error instanceof RedisUnavailable)) throw error;
-    return true;
+function listCandidates() {
+  const { log } = currentLog();
+  const minSessions = Number(options.min);
+  if (!Number.isInteger(minSessions) || minSessions <= 0) throw new Error("--min must be a positive integer");
+  const project = options.everywhere ? null : currentProject();
+  const events = hotUncitedEvents(log, { project, since: hotSince(new Date()), minSessions, limit: Number(options.limit) });
+  if (events.length === 0) {
+    console.log(
+      project
+        ? `No uncited events in ${basename(project)} read in at least ${minSessions} sessions. Add --everywhere to check every project.`
+        : `No uncited events read in at least ${minSessions} sessions.`,
+    );
+    return;
+  }
+  for (const event of events) {
+    console.log(`${heading(event)}  (${event.sessions} ${event.sessions === 1 ? "session" : "sessions"})`);
+    console.log(`    ${previewText(event.content, CANDIDATE_CHARS)}`);
+  }
+}
+
+function recordFactCommand(factText) {
+  if (!factText) throw new Error("give the fact text to record");
+  const sources = parseEventIds(options.from);
+  const supersedesId = options.supersedes !== undefined ? parsePositiveInt(options.supersedes, "--supersedes") : null;
+  const expiresInDays = parseExpires(options.expires);
+  const { log, session } = currentLog();
+  const project = options.everywhere ? EVERYWHERE : currentProject();
+  const now = new Date();
+
+  const recorded = recordFact(log, {
+    project,
+    fact: factText,
+    sources,
+    supersedesId,
+    sessionId: session?.sessionId ?? null,
+    at: now.toISOString(),
+  });
+
+  if (options.pin || expiresInDays > 0) {
+    pin(redis, { ...recorded, expiresInDays, now });
+  }
+  syncCacheBestEffort(log, [project, ...(recorded.supersededProject ? [recorded.supersededProject] : [])]);
+
+  const notes = [];
+  if (supersedesId !== null) notes.push(`supersedes fact ${supersedesId}`);
+  if (options.pin || expiresInDays > 0) notes.push("pinned");
+  const suffix = notes.length > 0 ? ` [${notes.join(", ")}]` : "";
+  console.log(`Recorded fact ${recorded.id} for ${scopeTitle(project)} (cites events ${recorded.sources.join(", ")})${suffix}.`);
+}
+
+function describeLog() {
+  const { tables, kinds, projects, facts } = describe(currentLog().log);
+  console.log(tables.join(";\n\n") + ";");
+  console.log("\nevents_fts and facts_fts are FTS5 indexes over events.content and facts.fact: WHERE events_fts MATCH '<query>', joined ON events.id = events_fts.rowid.");
+  console.log(`\nEvents by kind: ${kinds.map(({ kind, events }) => `${kind} ${events}`).join(", ") || "none yet"}`);
+  for (const { project, harness, sessions, first, last } of projects) {
+    console.log(`${project} (${harness}): ${sessions} sessions, ${formatDate(first)} to ${formatDate(last)}`);
+  }
+  for (const { project, facts: count, superseded } of facts) {
+    console.log(`${scopeTitle(project)}: ${count} facts, ${superseded} superseded`);
   }
 }
 
 function queryLog(sql) {
   if (!sql) throw new Error("give the SQL to run");
-  currentLog().close();
-  const rows = openLogReadOnly(LOG_PATH).prepare(sql).all();
-  console.log(clip(rows.map((row) => JSON.stringify(row)).join("\n"), QUERY_CHARS));
+  const { log } = currentLog();
+  const { rows, changes, wrote } = runQuery(log, sql);
+  if (rows) console.log(truncateOutput(rows.map((row) => JSON.stringify(row)).join("\n"), QUERY_CHARS));
+  else console.log(`${changes} ${changes === 1 ? "row" : "rows"} changed`);
+  if (wrote) syncCacheBestEffort(log);
 }
 
-function describeLog() {
-  const { tables, kinds, projects } = describe(currentLog());
-  console.log(tables.join(";\n\n") + ";");
-  console.log("\nevents_fts is an FTS5 index over events.content: WHERE events_fts MATCH '<query>', joined ON events.id = events_fts.rowid.");
-  console.log(`\nEvents by kind: ${kinds.map(({ kind, events }) => `${kind} ${events}`).join(", ") || "none yet"}`);
-  for (const { project, harness, sessions, first, last } of projects) {
-    console.log(`${project} (${harness}): ${sessions} sessions, ${day(first)} to ${day(last)}`);
+function pinFact(id) {
+  if (!id) throw new Error("give the id of the fact to pin");
+  const expiresInDays = parseExpires(options.expires);
+  const log = openLog(LOG_PATH);
+  const fact = factOf(log, Number(id));
+  if (!fact) throw new Error(`no fact ${id}`);
+  if (fact.superseded_by) throw new Error(`fact ${id} is superseded by fact ${fact.superseded_by}; pin that one`);
+  pin(redis, { ...fact, expiresInDays, now: new Date() });
+  syncCacheBestEffort(log, [fact.project]);
+  console.log(`Pinned fact ${id} for ${scopeTitle(fact.project)}.`);
+}
+
+function forgetFact(id) {
+  if (!id) throw new Error("give the id of the fact to forget");
+  const log = openLog(LOG_PATH);
+  const scope = options.everywhere ? EVERYWHERE : (factOf(log, Number(id))?.project ?? currentProject());
+  const forgot = forget(redis, scope, id);
+  syncCacheBestEffort(log, [scope]);
+  console.log(forgot ? `Forgot fact ${id} for ${scopeTitle(scope)}.` : `No fact ${id} pinned for ${scopeTitle(scope)}.`);
+}
+
+function listShown() {
+  for (const { scope, pinned, hot } of shownByScope(redis, currentProject())) {
+    console.log(scopeTitle(scope));
+    for (const fact of pinned) console.log(`${pinnedLine(fact)}${fact.expires_at ? ` (expires ${formatDate(fact.expires_at)})` : ""}`);
+    for (const fact of hot) console.log(hotLine(fact));
   }
 }
 
-function rememberFact(key, ...words) {
-  const sources = (options.from ?? "").split(",").filter(Boolean).map(Number);
-  if (!key || words.length === 0) throw new Error('give a key and the fact: memory remember <key> "<fact>" --from <event ids>');
-  if (sources.length === 0) throw new Error("name the events the fact came from with --from; find them with memory search");
-  const missing = missingEvents(currentLog(), sources);
-  if (missing.length > 0) throw new Error(`no event ${missing.join(", ")}`);
-
-  const [value] = maskSecrets([words.join(" ")]);
-  const scope = factScope();
-  remember(redis, { scope, key, value, sources, expiresInDays: Number(options.expires ?? 0), now: new Date() });
-  console.log(`Stored ${key} for ${scopeTitle(scope)}.`);
+function recordFactAccess(log, session, factIds) {
+  if (!session || factIds.length === 0) return;
+  recordAccess(log, factIds, session.sessionId, new Date().toISOString());
+  syncCacheBestEffort(log);
 }
 
-function forgetFact(key) {
-  if (!key) throw new Error("give the key of the fact to forget");
-  const scope = factScope();
-  console.log(forget(redis, scope, key) ? `Forgot ${key} for ${scopeTitle(scope)}.` : `No fact ${key} for ${scopeTitle(scope)}.`);
-}
-
-function listFacts() {
-  for (const { scope, facts } of factsByScope(currentLog(), redis, projectOf(process.cwd()))) {
-    console.log(scopeTitle(scope));
-    for (const fact of facts) {
-      console.log(`${factLine(fact)} (read in ${fact.readers} ${fact.readers === 1 ? "session" : "sessions"}${fact.expires_at ? `, expires ${day(fact.expires_at)}` : ""})`);
-    }
+function syncCacheBestEffort(log, scopes = []) {
+  try {
+    syncCache(log, redis, { scopes: [EVERYWHERE, currentProject(), ...scopes], now: new Date() });
+  } catch (error) {
+    if (!(error instanceof RedisUnavailable)) throw error;
   }
 }
 
@@ -178,13 +299,11 @@ function ingestFromHook() {
 function contextForHook() {
   answerHook((harness, payload) => {
     const session = harness.fromHook(payload);
-    const log = openLog(LOG_PATH);
-    startSession(log, harness, session);
-    return harness.sessionStartReply(sessionContext({ log, redis, project: projectOf(session.cwd) }));
+    startSession(openLog(LOG_PATH), harness, session);
+    return harness.sessionStartReply(sessionContext({ redis, project: projectOf(session.cwd) }));
   });
 }
 
-/** A hook that fails must not take the session down with it, so it still gives its harness a harmless answer. */
 function answerHook(work) {
   const harness = harnesses[options.harness];
   if (!harness) throw new Error(`--harness must be one of ${Object.keys(harnesses).join(", ")}`);
@@ -201,27 +320,61 @@ function answerHook(work) {
   if (reply) console.log(reply);
 }
 
-/** The log, brought up to date with the session asking, so it can find and cite what it has just seen. */
+/** Catch up the active session's transcript before querying so recent events are already searchable. */
 function currentLog() {
   const log = openLog(LOG_PATH);
   const session = currentSession(process.env);
   if (session) ingest(log, session.harness, { ...session, cwd: process.cwd() });
-  return log;
+  return { log, session };
 }
 
-function factScope() {
-  return options.everywhere ? EVERYWHERE : projectOf(process.cwd());
+function currentProject() {
+  return projectOf(process.cwd());
 }
 
-function heading({ id, at, harness, project, kind, tool }) {
-  return `#${id}  ${at.slice(0, 16).replace("T", " ")}  ${harness}  ${basename(project)}  ${tool ? `${kind}:${tool}` : kind}`;
+function heading({ id, at, session_id, seq, project, kind, tool }) {
+  return `event ${id}  ${at.slice(0, 16).replace("T", " ")}  ${basename(project)}  session ${session_id} seq ${seq}  ${tool ? `${kind}:${tool}` : kind}`;
 }
 
-function clip(text, limit) {
+function singleLine(text) {
+  return text.replace(/\s+/g, " ");
+}
+
+function formatDate(timestamp) {
+  return timestamp?.slice(0, 10) ?? "unknown";
+}
+
+function hotSince(now) {
+  return new Date(now.getTime() - HOT_DAYS * DAY_MS).toISOString();
+}
+
+function parseExpires(raw) {
+  if (raw === undefined) return 0;
+  const days = Number(raw);
+  if (!Number.isFinite(days) || days <= 0) throw new Error("--expires must be a positive number of days");
+  return days;
+}
+
+function parsePositiveInt(raw, flag) {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${flag} must be a positive integer`);
+  return value;
+}
+
+function parseEventIds(raw) {
+  if (!raw) throw new Error("give one or more event IDs with --from");
+  return raw.split(",").map((part) => parsePositiveInt(part.trim(), "--from"));
+}
+
+function previewText(text, limit) {
+  if (!text) return "";
+  const body = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/)?.[1] ?? text;
+  const cleaned = singleLine(body.replace(/<\/?USER_REQUEST>/g, " ")).trim();
+  if (cleaned.length <= limit) return cleaned;
+  return `${cleaned.slice(0, limit - 1)}…`;
+}
+
+function truncateOutput(text, limit) {
   if (text.length <= limit) return text;
   return `${text.slice(0, limit)}\n[${text.length - limit} more characters; select substr(content, ${limit + 1}) with memory query to read on]`;
-}
-
-function day(timestamp) {
-  return timestamp?.slice(0, 10) ?? "unknown";
 }

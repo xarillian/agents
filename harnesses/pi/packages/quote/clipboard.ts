@@ -5,9 +5,8 @@ import { getNativeClipboard } from "@earendil-works/pi-tui";
 const READ_TIMEOUT_MS = 1000;
 
 /**
- * pi reads the clipboard the same way but does not export it: Linux through
- * its clipboard tools, since the native helper is unavailable there, and
- * everywhere else through the native helper.
+ * Read the system clipboard: pi's native helper is unavailable on Linux, so fall
+ * back to `wl-paste`, `xclip`, or `xsel` there.
  */
 export async function readClipboard(): Promise<string | undefined> {
 	const text = platform() === "linux" ? await readLinuxClipboard() : await getNativeClipboard()?.getText().catch(() => undefined);

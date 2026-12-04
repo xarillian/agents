@@ -3,14 +3,13 @@ import { transaction } from "./log.mjs";
 import { maskSecrets } from "./mask.mjs";
 import { projectOf } from "./project.mjs";
 
-/** Appends whatever a session's transcript has gained since it was last ingested. */
 export function ingest(log, harness, { sessionId, transcript, cwd }) {
   for (const source of harness.sources(transcript, sessionId)) {
     ingestSource(log, harness, { ...source, cwd });
   }
 }
 
-/** A session belongs to the project it was first seen in, wherever its agent wanders afterwards. */
+/** Attribute a session to its starting project even if the agent later changes directories. */
 export function startSession(log, harness, { sessionId, cwd, parentSessionId }) {
   if (log.prepare("SELECT 1 FROM sessions WHERE id = ?").get(sessionId)) return;
   log.prepare("INSERT OR IGNORE INTO sessions (id, harness, project, cwd, parent_session_id) VALUES (?, ?, ?, ?, ?)")
@@ -20,19 +19,24 @@ export function startSession(log, harness, { sessionId, cwd, parentSessionId }) 
 function ingestSource(log, harness, source) {
   const from = watermark(log, source.file);
   const { records, end } = recordsSince(source.file, from);
-  if (end === from) return;
-  const events = masked(eventsIn(log, harness, source.sessionId, records));
+  const rawTitle = harness.title?.(records, source) ?? null;
+  if (end === from && !rawTitle) return;
+
+  const events = end > from ? masked(eventsIn(log, harness, source.sessionId, records)) : [];
+  const title = rawTitle ? maskSecrets([rawTitle])[0] : null;
   startSession(log, harness, source);
 
   transaction(log, () => {
-    // Masking takes long enough for another ingest of this transcript to have logged the same stretch.
+    if (title) log.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(title, source.sessionId);
+    if (end === from) return;
+    // Re-check watermark inside the transaction in case a concurrent ingest finished while masking ran.
     if (watermark(log, source.file) !== from) return;
     appendEvents(log, source.sessionId, events);
     setWatermark(log, source.file, end);
   });
 }
 
-/** A tool's result may not say which tool it is; the call that asked for it does, in this stretch or an earlier one. */
+/** Match tool results to their originating tool_call when the harness omits the tool name on results. */
 function eventsIn(log, harness, sessionId, records) {
   const calledEarlier = toolLookup(log, sessionId);
   const called = new Map();
@@ -60,7 +64,7 @@ function appendEvents(log, sessionId, events) {
     .run(events[0].at, events.at(-1).at, sessionId);
 }
 
-/** A harness may be mid-write, so a trailing partial line waits for the next ingest. */
+/** Stop at the last newline so a partial line from an active writer waits until the next ingest. */
 function recordsSince(file, from) {
   const text = readFrom(file, from);
   const complete = text.subarray(0, text.lastIndexOf(0x0a) + 1);

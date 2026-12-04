@@ -6,7 +6,7 @@ import type { UsageResult } from "../usage.ts";
 const now = Date.UTC(2026, 9, 3, 12);
 const result: UsageResult = { provider: "claude", name: "Claude Code", configured: true, fetchedAt: now };
 
-test("the usage card keeps normalized window order, qualifiers, and reset countdowns", () => {
+test("orders rate-limit windows and formats countdowns", () => {
 	const data = normalize("claude", {
 		seven_day_sonnet: { utilization: 40, resets_at: now + 86_400_000 },
 		five_hour: { utilization: 100, resets_at: now - 1_000 },
@@ -19,12 +19,12 @@ test("the usage card keeps normalized window order, qualifiers, and reset countd
 	]);
 });
 
-test("credit-only accounts show their balance without inventing rate limits", () => {
+test("renders balance line for credit-only accounts", () => {
 	const data = normalize("openrouter", { data: { total_credits: 5, total_usage: 1.25 } });
 	assert.deepEqual(usageCardLines({ ...result, ...data }, now), ["Usage credits: $3.75 remaining"]);
 });
 
-test("an unavailable result hides old limits rather than presenting them as current", () => {
+test("shows unavailable message instead of stale windows on fetch failure", () => {
 	assert.deepEqual(usageCardLines({ ...result, windows: [{ label: "session", remaining: 73 }], unavailable: "request failed" }, now), [
 		"Unavailable (request failed)",
 	]);

@@ -1,8 +1,8 @@
-import { said, textOf } from "./blocks.mjs";
+import { textEvent, textOf } from "./blocks.mjs";
 
 const name = "pi";
 
-/** Pi has no hooks; its `memory` package sends this shape itself. */
+/** Pi invokes `memory` via its `memory` extension using the same payload shape as Claude hooks. */
 function fromHook(payload) {
   return { sessionId: payload.session_id, transcript: payload.transcript_path, cwd: payload.cwd };
 }
@@ -16,10 +16,7 @@ function sources(transcript, sessionId) {
   return [{ file: transcript, sessionId }];
 }
 
-/**
- * System messages restate the prompt and every tool declaration, and compaction entries
- * summarise events already logged; only what was said and done is an event.
- */
+/** Ignore non-message records (system prompt, compaction summaries) so we don't duplicate already-logged context. */
 function events(record) {
   if (record.type !== "message") return [];
   return eventsOf(record.message).map((event) => ({ ...event, at: record.timestamp }));
@@ -28,7 +25,7 @@ function events(record) {
 function eventsOf(message) {
   switch (message.role) {
     case "user":
-      return said("user", textOf(message.content));
+      return textEvent("user", textOf(message.content));
     case "assistant":
       return message.content.flatMap(assistantEvent);
     case "toolResult":
@@ -41,9 +38,9 @@ function eventsOf(message) {
 function assistantEvent(block) {
   switch (block.type) {
     case "text":
-      return said("assistant", block.text);
+      return textEvent("assistant", block.text);
     case "thinking":
-      return said("thinking", block.thinking);
+      return textEvent("thinking", block.thinking);
     case "toolCall":
       return [{ kind: "tool_call", tool: block.name, callId: block.id, content: JSON.stringify(block.arguments) }];
     default:
@@ -51,4 +48,14 @@ function assistantEvent(block) {
   }
 }
 
-export const pi = { name, fromHook, current, sources, events, sessionStartReply: (context) => context, quietReply: () => "" };
+function title(records) {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const record = records[i];
+    if (record.type === "session_info" && typeof record.name === "string" && record.name.trim()) {
+      return record.name.trim();
+    }
+  }
+  return null;
+}
+
+export const pi = { name, fromHook, current, sources, events, title, sessionStartReply: (context) => context, quietReply: () => "" };

@@ -12,7 +12,7 @@ import { drawThread, type Paint } from "./thread.ts";
 const WIDGET = "quote";
 const CHECK_MS = 300;
 
-/** The fullscreen viewport's selection check; the inline TUI has no transcript selection. */
+/** Only the fullscreen TUI supports transcript selection; inline mode omits these methods. */
 type SelectingTUI = TUI & { hasActiveSelection(): boolean; getScreenLines(): string[] };
 
 export default function (pi: ExtensionAPI) {
@@ -37,10 +37,9 @@ export default function (pi: ExtensionAPI) {
 }
 
 /**
- * pi says whether anything is highlighted but not what. Copy-on-select puts the
- * text on the clipboard, so the clipboard is offered while a highlight is
- * active, and only when that text is on screen: something copied earlier, still
- * on the clipboard mid-drag, is never shown.
+ * pi reports whether a selection is active without exposing the text directly.
+ * Because copy-on-select populates the clipboard, offer the clipboard text while
+ * a selection is active and matches visible screen content (ignoring stale clipboard data).
  */
 function startQuoting(ctx: ExtensionContext): () => void {
 	let offer: QuoteOffer | undefined;
@@ -80,7 +79,7 @@ const isSelecting = (tui: TUI): tui is SelectingTUI =>
 
 const plain = (text: string) => text;
 
-/** The thread's colours, read from the theme each time so a theme change follows. */
+/** Resolve theme colors lazily on each render so theme changes apply immediately. */
 const themed = (theme: () => ExtensionContext["ui"]["theme"]): Paint => ({
 	border: (text) => theme().fg("borderMuted", text),
 	label: (text) => theme().fg("accent", text),

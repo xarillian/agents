@@ -8,7 +8,7 @@ export type HistoryChoice = { action: "run" | "edit"; prompt: string };
 const VISIBLE_PROMPTS = 10;
 const SCOPE_LABELS: Record<Scope, string> = { project: "this project", everywhere: "everywhere" };
 
-/** Esc keeps the selected prompt rather than discarding it, as in Claude Code; Ctrl+C is the way out. */
+/** Match Claude Code's Ctrl+R behavior where Esc edits the selected prompt and Ctrl+C cancels. */
 export class HistorySearch implements Component, Focusable {
 	private readonly query = new Input();
 	private readonly border: DynamicBorder;

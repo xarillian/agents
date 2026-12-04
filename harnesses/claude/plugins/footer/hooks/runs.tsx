@@ -2,7 +2,6 @@ import type { Elements } from 'claude-code'
 
 export type Table = Elements['terminal']
 
-/** A stretch of one style. The footer measures runs to pick the richest line that fits. */
 export type Run = { text: string; color?: string; isDim?: boolean }
 
 export const ACCENT = 'claude'

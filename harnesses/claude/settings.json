@@ -183,10 +183,10 @@
     },
     "claude-fable-5-1": {
       "effortLevel": "xhigh",
-      "autoCompactWindow": 400000
+      "autoCompactWindow": "auto"
     },
     "claude-fable-5-2": {
-      "autoCompactWindow": 400000
+      "autoCompactWindow": "auto"
     }
   },
   "promptSuggestionEnabled": false,

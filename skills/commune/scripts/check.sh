@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Checks a commune document set for the three faults that have one right answer:
-# a missing file, a link or anchor that does not resolve, a source tag with no definition.
+# Validate a commune directory for missing files, broken relative links/anchors, and undefined source tags.
 set -euo pipefail
 
 readonly DOCUMENTS=(brief.md analysis.md decision-space.md sources.md guide.md prompt.md decision.md)
@@ -55,8 +54,7 @@ report_undefined_tags() {
     done < <(used_tags "$file")
 }
 
-# Prose only: fenced blocks become blank lines and inline code is removed,
-# so line numbers still match the file.
+# Strip fenced code blocks and inline code while preserving line numbers.
 prose() {
     awk '
         match($0, /^ *(`{3,}|~{3,})/) {
@@ -70,7 +68,6 @@ prose() {
     ' "$1"
 }
 
-# Line number and target of every inline link and reference definition that is not a URL.
 relative_link_targets() {
     prose "$1" | awk '
         {
@@ -87,7 +84,6 @@ relative_link_targets() {
     ' | grep -Ev $'\t''<?[a-z][a-z0-9+.-]*:' || true
 }
 
-# The anchors GitHub gives a file: lower case, punctuation dropped, spaces to hyphens.
 heading_slugs() {
     prose "$1" | sed -En 's/^#+[[:space:]]+//p' |
         tr '[:upper:]' '[:lower:]' |
@@ -98,7 +94,6 @@ defined_tags() {
     prose "$1" | sed -En 's/^\[([^]]+)\]:.*/\1/p'
 }
 
-# A source tag is a bracketed lower-case name that is neither a link nor a definition.
 used_tags() {
     prose "$1" | awk '
         /^\[[^]]+\]:/ { next }

@@ -4,7 +4,7 @@ const MARKDOWN_SPECIALS = /[\\`*_<>#|~]/g;
 
 export type Part = { kind: "text" | "quote" | "comment"; lines: string[] };
 
-/** How the drawn thread is coloured; plain strings when no theme is at hand. */
+/** Thread colors from the active theme, resolved on each draw so theme switches take effect. */
 export type Paint = {
 	border: (text: string) => string;
 	label: (text: string) => string;
@@ -15,9 +15,8 @@ export type Paint = {
 export const hasQuote = (text: string) => text.split("\n").some((line) => QUOTE_MARK.test(line));
 
 /**
- * Reads a message as a thread: each quote with the paragraph written straight
- * under it as its reply. Anything else (an opening, a later paragraph, another
- * question) stays plain, since not every word in a message answers a quote.
+ * Group a message into quotes, each quote's immediate reply paragraph, and standalone text.
+ * Only the first paragraph following a quote is treated as its reply so later paragraphs stay plain.
  */
 export function readThread(text: string): Part[] {
 	const parts: Part[] = [];
@@ -27,21 +26,29 @@ export function readThread(text: string): Part[] {
 		if (QUOTE_MARK.test(line)) {
 			if (current?.kind === "quote") current.lines.push(line.replace(QUOTE_MARK, ""));
 			else parts.push({ kind: "quote", lines: [line.replace(QUOTE_MARK, "")] });
-		} else if (!line.trim()) {
+			continue;
+		}
+		if (!line.trim()) {
 			if (current && current.kind !== "quote") current.lines.push(line);
-		} else if (current?.kind === "quote") parts.push({ kind: "comment", lines: [line] });
-		else if (current?.kind === "comment" && current.lines.at(-1)?.trim()) current.lines.push(line);
-		else if (current?.kind === "text") current.lines.push(line);
-		else parts.push({ kind: "text", lines: [line] });
+			continue;
+		}
+		if (current?.kind === "quote") {
+			parts.push({ kind: "comment", lines: [line] });
+		} else if (current?.kind === "comment" && current.lines.at(-1)?.trim()) {
+			current.lines.push(line);
+		} else if (current?.kind === "text") {
+			current.lines.push(line);
+		} else {
+			parts.push({ kind: "text", lines: [line] });
+		}
 	}
 
 	return parts.map((part) => ({ ...part, lines: trimBlankEnds(part.lines) })).filter((part) => part.lines.length > 0);
 }
 
 /**
- * Redraws a message's quotes as cards labelled with who said them, each reply
- * hung beneath with an arrow, as Markdown that pi then renders. Card rows end
- * in hard breaks so Markdown keeps them as drawn.
+ * Render quotes as labeled box cards with immediate replies indented below using Markdown
+ * hard breaks so pi preserves line wrapping and alignment.
  */
 export function drawThread(markdown: string, width: number, paint: Paint): string {
 	if (!hasQuote(markdown)) return markdown;
@@ -91,9 +98,8 @@ function wrap(line: string, room: number): string[] {
 }
 
 /**
- * Escapes what Markdown would read as syntax, so quoted words show as they were
- * written. pi drops escaped brackets, so a link is broken with a zero-width
- * space between its brackets and parentheses instead.
+ * Escape Markdown syntax inside quoted text. pi strips backslash-escaped brackets,
+ * so break links by inserting a zero-width space between `]` and `(`.
  */
 const escape = (text: string) => text.replace(MARKDOWN_SPECIALS, "\\$&").replace(/\]\(/g, "]\u200b(");
 

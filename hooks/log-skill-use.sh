@@ -1,10 +1,8 @@
 #!/bin/sh
-# Records each skill invocation twice: in full to a private log, and, for
-# skills this repo defines, as a reduced row in a tracked per-profile file,
-# so usage history survives clearing the private log.
-# Prints nothing for Claude Code (hook output can reach the model's context)
-# and `{}` for Antigravity (its PostToolUse contract expects a JSON object).
-# Exits 1 on failure: jq's own exit 2 would make Claude Code block the skill.
+# Record skill invocations to both a private full log and a reduced per-profile public log
+# so usage stats survive clearing the private log.
+# Output nothing for Claude Code (stdout enters model context) and `{}` for Antigravity.
+# Exit 1 on failure because jq's exit 2 would cause Claude Code to block the skill.
 agents="$HOME/.agents"
 private_log="$agents/insights/skill-usage.jsonl"
 antigravity=false
@@ -50,8 +48,7 @@ mkdir -p "$(dirname "$private_log")" || finish 1
 printf '%s\n' "$row" >>"$private_log" || finish 1
 
 is_ours "$(printf '%s' "$row" | jq -r .skill)" || finish 0
-# refresh.sh links build/host-context.md into the active profile, so its directory
-# names the profile; hostnames vary in case and form across machines.
+# Resolve the active profile from build/host-context.md because hostnames vary in case and format.
 profile=$(basename "$(dirname "$(readlink "$agents/build/host-context.md")")") || finish 1
 public_log="$agents/profiles/$profile/usage.jsonl"
 mkdir -p "$(dirname "$public_log")" || finish 1
