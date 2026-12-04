@@ -39,4 +39,4 @@ profiles/     What differs per machine: host context, skills, skill usage log
 
 `memory/` records Claude Code, `pi`, and Antigravity session transcripts into a local SQLite FTS5 database at `insights/memory.db` via harness hooks and extensions, with secrets masked by `betterleaks` before storage. Durable findings live in `facts` and `fact_sources` and are cached in Redis, which injects up to five pinned facts and the most-read facts per scope at session start.
 
-Run `~/.agents/bin/memory` to inspect or manage the log (`search`, `read`, `list`, `describe`, `query`, `pin`, `forget`, and `pinned`). It requires Node.js with `node:sqlite`, `betterleaks` for masking, and Redis 7.4 or newer for per-field pin expiration.
+Run `~/.agents/bin/memory` to inspect or manage the log (`search`, `read`, `list`, `candidates`, `record`, `describe`, `query`, `pin`, `forget`, and `pinned`). It requires Node.js with `node:sqlite`, `betterleaks` for masking, and Redis 7.4 or newer for per-field pin expiration.

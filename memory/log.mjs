@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { maskSecrets } from "./mask.mjs";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -8,6 +9,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   harness TEXT NOT NULL,
   project TEXT NOT NULL,
   cwd TEXT NOT NULL,
+  title TEXT,
   parent_session_id TEXT,
   started_at TEXT,
   ended_at TEXT
@@ -65,6 +67,12 @@ CREATE TABLE IF NOT EXISTS accesses (
   at TEXT NOT NULL,
   PRIMARY KEY (fact_id, session_id)
 );
+CREATE TABLE IF NOT EXISTS event_reads (
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  session_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (event_id, session_id)
+);
 CREATE TABLE IF NOT EXISTS fact_changes (
   fact_id INTEGER NOT NULL,
   project TEXT NOT NULL
@@ -89,10 +97,12 @@ export function openLog(path) {
   return log;
 }
 
-/** Migrate databases created before `superseded_by` was added to `facts`. */
+/** Migrate databases created before `sessions.title` or `facts.superseded_by` existed. */
 function addMissingColumns(log) {
-  const columns = log.prepare("PRAGMA table_info(facts)").all().map(({ name }) => name);
-  if (!columns.includes("superseded_by")) log.exec("ALTER TABLE facts ADD COLUMN superseded_by INTEGER REFERENCES facts(id)");
+  const sessionColumns = log.prepare("PRAGMA table_info(sessions)").all().map(({ name }) => name);
+  if (!sessionColumns.includes("title")) log.exec("ALTER TABLE sessions ADD COLUMN title TEXT");
+  const factColumns = log.prepare("PRAGMA table_info(facts)").all().map(({ name }) => name);
+  if (!factColumns.includes("superseded_by")) log.exec("ALTER TABLE facts ADD COLUMN superseded_by INTEGER REFERENCES facts(id)");
 }
 
 export function factOf(log, id) {
@@ -108,10 +118,70 @@ export function sourcesOf(log, factId) {
 export function transaction(log, work) {
   log.exec("BEGIN IMMEDIATE");
   try {
-    work();
+    const result = work();
     log.exec("COMMIT");
+    return result;
   } catch (error) {
     log.exec("ROLLBACK");
     throw error;
   }
+}
+
+/**
+ * Record an append-only fact citing one or more events, optionally superseding an older fact,
+ * and carry forward prior session reads of those events into fact access counts.
+ */
+export function recordFact(log, { project, fact, sources, supersedesId = null, sessionId = null, at = new Date().toISOString() }) {
+  const text = typeof fact === "string" ? fact.trim() : "";
+  if (!text) throw new Error("fact text cannot be empty");
+
+  const uniqueSources = [...new Set((sources ?? []).map(Number))];
+  if (uniqueSources.length === 0 || uniqueSources.some((id) => !Number.isInteger(id) || id <= 0)) {
+    throw new Error("give one or more positive event IDs with --from");
+  }
+
+  const existingEvents = new Set(
+    log.prepare("SELECT id FROM events WHERE id IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(uniqueSources)).map(({ id }) => id),
+  );
+  const missingEvents = uniqueSources.filter((id) => !existingEvents.has(id));
+  if (missingEvents.length > 0) {
+    throw new Error(`unknown event ${missingEvents.join(", ")}`);
+  }
+
+  let supersededProject = null;
+  if (supersedesId !== null && supersedesId !== undefined) {
+    const target = log.prepare("SELECT id, project, superseded_by FROM facts WHERE id = ?").get(supersedesId);
+    if (!target) throw new Error(`no fact ${supersedesId}`);
+    if (target.superseded_by) throw new Error(`fact ${supersedesId} is already superseded by fact ${target.superseded_by}`);
+    supersededProject = target.project;
+  }
+
+  const [maskedFact] = maskSecrets([text]);
+  return transaction(log, () => {
+    const { id } = log.prepare("INSERT INTO facts (project, fact) VALUES (?, ?) RETURNING id").get(project, maskedFact);
+    const insertSource = log.prepare("INSERT INTO fact_sources (fact_id, event_id) VALUES (?, ?)");
+    for (const eventId of uniqueSources) insertSource.run(id, eventId);
+
+    if (supersedesId !== null && supersedesId !== undefined) {
+      log.prepare("UPDATE facts SET superseded_by = ? WHERE id = ?").run(id, supersedesId);
+    }
+
+    log.prepare(`
+      INSERT OR IGNORE INTO accesses (fact_id, session_id, at)
+      SELECT ?, session_id, MAX(at)
+      FROM event_reads
+      WHERE event_id IN (SELECT value FROM json_each(?))
+      GROUP BY session_id
+    `).run(id, JSON.stringify(uniqueSources));
+
+    if (sessionId) {
+      log.prepare(`
+        INSERT INTO accesses (fact_id, session_id, at) VALUES (?, ?, ?)
+        ON CONFLICT (fact_id, session_id) DO UPDATE SET at = excluded.at
+      `).run(id, sessionId, at);
+    }
+
+    return { id: Number(id), project, fact: maskedFact, sources: uniqueSources, supersededProject };
+  });
 }

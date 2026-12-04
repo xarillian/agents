@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { EVERYWHERE } from "./log.mjs";
 
@@ -59,14 +60,13 @@ export function pinOf(redis, scope, id) {
   return pinned ? { id: Number(id), ...JSON.parse(pinned) } : null;
 }
 
-/** Swap a scope's hot facts atomically via a staging key so concurrent readers see a consistent set. */
+/** Swap a scope's hot facts atomically via a unique staging key so concurrent syncs don't race. */
 export function replaceHot(redis, scope, facts) {
   if (facts.length === 0) {
     redis("DEL", hotOf(scope));
     return;
   }
-  const staging = `${hotOf(scope)}:staging`;
-  redis("DEL", staging);
+  const staging = `${hotOf(scope)}:staging:${process.pid}:${randomBytes(4).toString("hex")}`;
   const entries = facts.flatMap(({ id, fact, sources, sessions }) => [id, JSON.stringify({ fact, sources, sessions })]);
   redis("HSET", staging, ...entries);
   redis("RENAME", staging, hotOf(scope));

@@ -4,7 +4,18 @@ import test from "node:test";
 import { claude } from "../harnesses/claude.mjs";
 import { ingest } from "../ingest.mjs";
 import { EVERYWHERE } from "../log.mjs";
-import { eventWindow, factsCiting, hotFacts, listSessions, recordAccess, search } from "../recall.mjs";
+import {
+  activeFactsCiting,
+  eventReadSessions,
+  eventWindow,
+  factsCiting,
+  hotFacts,
+  hotUncitedEvents,
+  listSessions,
+  recordAccess,
+  recordEventRead,
+  search,
+} from "../recall.mjs";
 import { claudeSaid as said, emptyLog, jsonl, scratch } from "./support.mjs";
 
 function sessionIn(log, sessionId, cwd, ...records) {
@@ -70,12 +81,53 @@ test("ranks hot facts by distinct accessing sessions while excluding pinned and 
   assert.deepEqual(hot[0].sources, [1]);
 });
 
-test("lists project sessions newest first with event counts", () => {
+test("lists project sessions newest first with event counts, titles, and first prompts", () => {
   const log = emptyLog();
   const here = scratch();
   sessionIn(log, "old", here, { ...said("user", "one"), timestamp: "2026-12-01T00:00:00Z" });
-  sessionIn(log, "new", here, { ...said("user", "one"), timestamp: "2026-12-03T00:00:00Z" }, { ...said("user", "two"), timestamp: "2026-12-03T00:01:00Z" });
+  sessionIn(
+    log,
+    "new",
+    here,
+    { type: "custom-title", customTitle: "Tunnel fix" },
+    { ...said("user", "first prompt"), timestamp: "2026-12-03T00:00:00Z" },
+    { ...said("user", "second prompt"), timestamp: "2026-12-03T00:01:00Z" },
+  );
   sessionIn(log, "elsewhere", scratch(), said("user", "three"));
 
-  assert.deepEqual(listSessions(log, { project: here, limit: 10 }).map(({ id, events }) => [id, events]), [["new", 2], ["old", 1]]);
+  assert.deepEqual(
+    listSessions(log, { project: here, limit: 10 }).map(({ id, events, title, first_prompt }) => [id, events, title, first_prompt]),
+    [
+      ["new", 2, "Tunnel fix", "first prompt"],
+      ["old", 1, null, "one"],
+    ],
+  );
+});
+
+test("tracks event reads across sessions and surfaces uncited candidates until an active fact cites them", () => {
+  const log = emptyLog();
+  const here = scratch();
+  sessionIn(log, "s1", here, said("user", "tunnel listens on 8443"), said("user", "other event"));
+
+  recordEventRead(log, 1, "r1", "2026-12-03T00:00:00Z");
+  recordEventRead(log, 1, "r1", "2026-12-03T01:00:00Z");
+  recordEventRead(log, 1, "r2", "2026-12-03T02:00:00Z");
+  recordEventRead(log, 2, "r1", "2026-12-03T02:00:00Z");
+
+  assert.equal(eventReadSessions(log, 1, "2026-11-03T00:00:00Z"), 2);
+  assert.deepEqual(
+    hotUncitedEvents(log, { project: here, since: "2026-11-03T00:00:00Z", minSessions: 2, limit: 10 }).map(({ id, sessions }) => [id, sessions]),
+    [[1, 2]],
+  );
+
+  const factId = fact(log, here, "tunnel uses 8443", 1);
+  assert.deepEqual(activeFactsCiting(log, 1), [factId]);
+  assert.deepEqual(hotUncitedEvents(log, { project: here, since: "2026-11-03T00:00:00Z", minSessions: 2, limit: 10 }), []);
+
+  const replacement = fact(log, here, "tunnel uses 9443", 2);
+  log.prepare("UPDATE facts SET superseded_by = ? WHERE id = ?").run(replacement, factId);
+  assert.deepEqual(
+    hotUncitedEvents(log, { project: here, since: "2026-11-03T00:00:00Z", minSessions: 2, limit: 10 }).map(({ id }) => id),
+    [1],
+  );
 });

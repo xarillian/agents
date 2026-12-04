@@ -5,11 +5,11 @@ import { hotIn, pin, pinnedIn } from "../cache.mjs";
 import { sessionContext } from "../context.mjs";
 import { claude } from "../harnesses/claude.mjs";
 import { ingest } from "../ingest.mjs";
-import { EVERYWHERE, factOf } from "../log.mjs";
+import { EVERYWHERE, factOf, recordFact } from "../log.mjs";
 import { runQuery } from "../query.mjs";
-import { recordAccess } from "../recall.mjs";
+import { recordAccess, recordEventRead } from "../recall.mjs";
 import { syncCache } from "../sync.mjs";
-import { claudeSaid, emptyLog, jsonl, scratch, startRedis } from "./support.mjs";
+import { claudeSaid, emptyLog, fakeToken, jsonl, scratch, startRedis } from "./support.mjs";
 
 const now = new Date("2026-12-03T10:00:00.000Z");
 const recently = "2026-12-02T10:00:00.000Z";
@@ -25,30 +25,53 @@ function logWithFacts(...facts) {
   return { log, ids };
 }
 
-test("updates pinned fact text in Redis on edit while preserving expiry", async (t) => {
+test("removes superseded facts from Redis pins", async (t) => {
   const redis = await startRedis(t);
-  const { log, ids: [port] } = logWithFacts(["/dev/app", "the tunnel port is 8080"]);
-  pin(redis, { ...factOf(log, port), expiresInDays: 7, now });
-  const expires = pinnedIn(redis, "/dev/app")[0].expires_at;
-
-  runQuery(log, `UPDATE facts SET fact = 'the tunnel port is 8443' WHERE id = ${port}`);
-  syncCache(log, redis, { scopes: [], now });
-
-  assert.deepEqual(pinnedIn(redis, "/dev/app").map(({ fact, expires_at }) => [fact, expires_at]), [["the tunnel port is 8443", expires]]);
-  assert.deepEqual(log.prepare("SELECT * FROM fact_changes").all(), []);
-});
-
-test("removes superseded or deleted facts from Redis pins", async (t) => {
-  const redis = await startRedis(t);
-  const { log, ids: [old, gone, replacement] } = logWithFacts(["/dev/app", "port 8080"], ["/dev/app", "moles"], ["/dev/app", "port 8443"]);
+  const { log, ids: [old, replacement] } = logWithFacts(["/dev/app", "port 8080"], ["/dev/app", "port 8443"]);
   pin(redis, { ...factOf(log, old), now });
-  pin(redis, { ...factOf(log, gone), now });
 
   runQuery(log, `UPDATE facts SET superseded_by = ${replacement} WHERE id = ${old}`);
-  runQuery(log, `DELETE FROM facts WHERE id = ${gone}`);
   syncCache(log, redis, { scopes: [], now });
 
   assert.deepEqual(pinnedIn(redis, "/dev/app"), []);
+});
+
+test("distills an L2 event into an L0 fact with masked text, seeded reads, and supersession", async (t) => {
+  const redis = await startRedis(t);
+  const log = emptyLog();
+  const project = scratch();
+  ingest(log, claude, { sessionId: "s1", transcript: jsonl(join(scratch(), "s1.jsonl"), [claudeSaid("user", "port 8080")]), cwd: project });
+  recordEventRead(log, 1, "r1", recently);
+  recordEventRead(log, 1, "r2", recently);
+
+  const token = fakeToken();
+  const first = recordFact(log, {
+    project,
+    fact: `tunnel listens on 8080 (token ${token})`,
+    sources: [1],
+    sessionId: "r3",
+    at: recently,
+  });
+  assert.equal(first.fact, "tunnel listens on 8080 (token [masked: github-pat])");
+  assert.throws(() => recordFact(log, { project, fact: "bad", sources: [999] }), /unknown event 999/);
+
+  syncCache(log, redis, { scopes: [project], now });
+  assert.deepEqual(hotIn(redis, project).map(({ id, sessions }) => [id, sessions]), [[first.id, 3]]);
+
+  pin(redis, { ...factOf(log, first.id), now });
+  const replacement = recordFact(log, {
+    project,
+    fact: "tunnel listens on 8443",
+    sources: [1],
+    supersedesId: first.id,
+    sessionId: "r4",
+    at: recently,
+  });
+  syncCache(log, redis, { scopes: [project], now });
+
+  assert.equal(factOf(log, first.id).superseded_by, replacement.id);
+  assert.deepEqual(pinnedIn(redis, project), []);
+  assert.deepEqual(hotIn(redis, project).map(({ id }) => id), [replacement.id]);
 });
 
 test("caches up to five hot project facts and three hot everywhere facts", async (t) => {

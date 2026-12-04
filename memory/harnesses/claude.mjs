@@ -51,8 +51,18 @@ function eventOf(block, role) {
   }
 }
 
+function title(records) {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const record = records[i];
+    if (record.type === "custom-title" && typeof record.customTitle === "string" && record.customTitle.trim()) {
+      return record.customTitle.trim();
+    }
+  }
+  return null;
+}
+
 function sessionStartReply(context) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } });
 }
 
-export const claude = { name, fromHook, current, sources, events, sessionStartReply, quietReply: () => "" };
+export const claude = { name, fromHook, current, sources, events, title, sessionStartReply, quietReply: () => "" };

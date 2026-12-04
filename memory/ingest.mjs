@@ -19,11 +19,16 @@ export function startSession(log, harness, { sessionId, cwd, parentSessionId }) 
 function ingestSource(log, harness, source) {
   const from = watermark(log, source.file);
   const { records, end } = recordsSince(source.file, from);
-  if (end === from) return;
-  const events = masked(eventsIn(log, harness, source.sessionId, records));
+  const rawTitle = harness.title?.(records, source) ?? null;
+  if (end === from && !rawTitle) return;
+
+  const events = end > from ? masked(eventsIn(log, harness, source.sessionId, records)) : [];
+  const title = rawTitle ? maskSecrets([rawTitle])[0] : null;
   startSession(log, harness, source);
 
   transaction(log, () => {
+    if (title) log.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(title, source.sessionId);
+    if (end === from) return;
     // Re-check watermark inside the transaction in case a concurrent ingest finished while masking ran.
     if (watermark(log, source.file) !== from) return;
     appendEvents(log, source.sessionId, events);

@@ -37,27 +37,32 @@ test("inserts facts with event citations and indexes them in FTS5", () => {
   assert.deepEqual(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH 'port'").rows.map((row) => row.rowid), [id]);
 });
 
-test("keeps facts_fts and fact_sources synchronized on fact update and delete", () => {
+test("keeps facts append-only by blocking fact edits, deletes, and direct FTS or access tampering", () => {
   const log = logSaying("the tunnel listens on 8443");
   const id = note(log, "the tunnel port is 8080", 1);
+  log.prepare("INSERT INTO accesses VALUES (?, 'reader', '2026-12-03')").run(id);
+  log.prepare("INSERT INTO event_reads VALUES (1, 'reader', '2026-12-03')").run();
 
-  assert.deepEqual(runQuery(log, `UPDATE facts SET fact = 'the tunnel port is 8443' WHERE id = ${id}`), { changes: 1, wrote: true });
-  assert.equal(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH '8080'").rows.length, 0);
-  assert.equal(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH '8443'").rows.length, 1);
-
-  runQuery(log, `DELETE FROM facts WHERE id = ${id}`);
-  assert.equal(factOf(log, id), null);
-  assert.deepEqual(runQuery(log, "SELECT * FROM fact_sources").rows, []);
-  assert.equal(runQuery(log, "SELECT rowid FROM facts_fts WHERE facts_fts MATCH '8443'").rows.length, 0);
-});
-
-test("blocks writes to session logs, accesses, and schema via SQL authorizer", () => {
-  const log = logSaying("the tunnel listens on 8443");
-
-  for (const sql of ["UPDATE events SET content = 'nothing'", "DELETE FROM sessions", "DROP TABLE facts", "CREATE TABLE notes (x)", "PRAGMA foreign_keys = OFF", "INSERT INTO accesses VALUES (1, 'me', '2099-01-01')"]) {
-    assert.throws(() => runQuery(log, sql), /not authorized/, sql);
+  for (const sql of [
+    `UPDATE facts SET fact = 'the tunnel port is 8443' WHERE id = ${id}`,
+    `UPDATE facts SET project = '/other' WHERE id = ${id}`,
+    `DELETE FROM facts WHERE id = ${id}`,
+    `DELETE FROM fact_sources WHERE fact_id = ${id}`,
+    "DELETE FROM accesses",
+    "DELETE FROM event_reads",
+    "DELETE FROM facts_fts_data",
+    "INSERT INTO facts_fts (rowid, fact) VALUES (999, 'spoofed')",
+    "UPDATE events SET content = 'nothing'",
+    "DELETE FROM sessions",
+    "DROP TABLE facts",
+    "CREATE TABLE notes (x)",
+    "PRAGMA foreign_keys = OFF",
+    "INSERT INTO accesses VALUES (1, 'me', '2099-01-01')",
+  ]) {
+    assert.throws(() => runQuery(log, sql), /not authorized|may not be modified/, sql);
   }
   assert.ok(runQuery(log, "PRAGMA table_info(facts)").rows.some((column) => column.name === "fact"));
+  assert.equal(factOf(log, id).fact, "the tunnel port is 8080");
   assert.equal(runQuery(log, "SELECT content FROM events").rows[0].content, "the tunnel listens on 8443");
 });
 
@@ -85,14 +90,4 @@ test("records fact_changes when a query marks a fact as superseded", () => {
 
   assert.equal(factOf(log, old).superseded_by, replacement);
   assert.deepEqual(log.prepare("SELECT fact_id, project FROM fact_changes").all().map((row) => ({ ...row })), [{ fact_id: old, project: "/dev/app" }]);
-});
-
-test("cascades fact deletion to accesses", () => {
-  const log = logSaying("the tunnel listens on 8443");
-  const id = note(log, "the tunnel port is 8443", 1);
-  log.prepare("INSERT INTO accesses VALUES (?, 'reader', '2026-12-03')").run(id);
-
-  runQuery(log, `DELETE FROM facts WHERE id = ${id}`);
-
-  assert.deepEqual(log.prepare("SELECT * FROM accesses").all(), []);
 });

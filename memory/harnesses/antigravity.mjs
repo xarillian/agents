@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { textEvent } from "./blocks.mjs";
@@ -63,4 +63,20 @@ function quietReply(payload) {
   return payload.hookEventName === "Stop" ? '{"decision":"allow"}' : "{}";
 }
 
-export const antigravity = { name, fromHook, current, sources, events, sessionStartReply, quietReply };
+function title(_records, source) {
+  const appDataDir = source.file.match(/^(.+)\/brain\/[^/]+\//)?.[1];
+  if (!appDataDir) return null;
+  try {
+    const raw = readFileSync(join(appDataDir, "annotations", `${source.sessionId}.pbtxt`), "utf8");
+    const match = raw.match(/(?:^|\s)title\s*:\s*"((?:\\.|[^"\\])*)"/);
+    if (!match) return null;
+    const unescaped = match[1].replace(/\\([\\"'nrt])/g, (_, ch) => (
+      ch === "n" ? "\n" : ch === "r" ? "\r" : ch === "t" ? "\t" : ch
+    ));
+    return unescaped.replace(/\s+/g, " ").trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export const antigravity = { name, fromHook, current, sources, events, title, sessionStartReply, quietReply };

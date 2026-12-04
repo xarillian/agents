@@ -6,18 +6,33 @@ import { forget, pin, RedisUnavailable, redisAt, scopeTitle } from "./cache.mjs"
 import { hotLine, pinnedLine, sessionContext, shownByScope } from "./context.mjs";
 import { currentSession, harnesses } from "./harnesses/index.mjs";
 import { ingest, startSession } from "./ingest.mjs";
-import { EVERYWHERE, factOf, openLog } from "./log.mjs";
+import { EVERYWHERE, factOf, openLog, recordFact } from "./log.mjs";
 import { projectOf } from "./project.mjs";
 import { runQuery } from "./query.mjs";
-import { describe, eventWindow, factsCiting, listSessions, recordAccess, search, supersedes } from "./recall.mjs";
-import { syncCache } from "./sync.mjs";
+import {
+  activeFactsCiting,
+  describe,
+  eventReadSessions,
+  eventWindow,
+  factsCiting,
+  hotUncitedEvents,
+  listSessions,
+  recordAccess,
+  recordEventRead,
+  search,
+  supersedes,
+} from "./recall.mjs";
+import { HOT_DAYS, syncCache } from "./sync.mjs";
 
 const LOG_PATH = join(import.meta.dirname, "..", "insights", "memory.db");
 const redis = redisAt();
 
+const DAY_MS = 86_400_000;
 const FOCUS_CHARS = 20_000;
 const NEIGHBOUR_CHARS = 400;
 const QUERY_CHARS = 40_000;
+const PREVIEW_CHARS = 120;
+const CANDIDATE_CHARS = 140;
 
 const USAGE = `memory: session log and facts
 
@@ -25,6 +40,8 @@ const USAGE = `memory: session log and facts
   memory read <event id> [--around <n>]
   memory read <fact id> --fact
   memory list [--everywhere] [--since <date>] [--limit <n>]
+  memory candidates [--everywhere] [--min <n>] [--limit <n>]
+  memory record "<fact>" --from <event ids> [--everywhere] [--supersedes <fact id>] [--pin] [--expires <days>]
   memory describe
   memory query "<sql>"
   memory pin <fact id> [--expires <days>]
@@ -32,14 +49,17 @@ const USAGE = `memory: session log and facts
   memory pinned
 
 Search uses SQLite FTS5 syntax: words, "quoted phrases", AND, OR, NOT, prefix*.
-Search, list, forget, and pinned scope to the current project unless --everywhere is passed.
-Query runs one SQL statement. It can only write to facts and fact_sources.
+Search, list, candidates, and pinned scope to the current project unless --everywhere is passed.
+Facts are append-only: record new facts with citations and supersede outdated ones with --supersedes or facts.superseded_by.
+Query runs one SQL statement; writes are limited to inserting facts/fact_sources or setting facts.superseded_by.
 New sessions receive pinned facts and the most-read facts for their project.`;
 
 const commands = {
   search: searchLog,
   read: readLog,
   list: listLog,
+  candidates: listCandidates,
+  record: recordFactCommand,
   describe: describeLog,
   query: queryLog,
   pin: pinFact,
@@ -57,6 +77,10 @@ const { values: options, positionals } = parseArgs({
     since: { type: "string" },
     around: { type: "string", default: "0" },
     fact: { type: "boolean", default: false },
+    from: { type: "string" },
+    supersedes: { type: "string" },
+    pin: { type: "boolean", default: false },
+    min: { type: "string", default: "2" },
     expires: { type: "string" },
     harness: { type: "string" },
   },
@@ -112,7 +136,17 @@ function readEvent(eventId) {
   for (const event of window) {
     console.log(`${heading(event)}\n${truncateOutput(event.content, event.id === eventId ? FOCUS_CHARS : NEIGHBOUR_CHARS)}\n`);
   }
-  recordFactAccess(log, session, factsCiting(log, window.map(({ id }) => id)));
+  const now = new Date();
+  if (session) {
+    recordEventRead(log, eventId, session.sessionId, now.toISOString());
+    if (activeFactsCiting(log, eventId).length === 0) {
+      const readCount = eventReadSessions(log, eventId, hotSince(now));
+      if (readCount >= 2) {
+        console.log(`[read in ${readCount} sessions with no fact; distill with: memory record "<fact>" --from ${eventId}]`);
+      }
+    }
+  }
+  recordFactAccess(log, session, factsCiting(log, [eventId]));
 }
 
 function readFact(factId) {
@@ -133,8 +167,61 @@ function listLog() {
   const project = options.everywhere ? null : currentProject();
   for (const s of listSessions(log, { project, since: options.since, limit: Number(options.limit) })) {
     const parent = s.parent_session_id ? `  (subagent of ${s.parent_session_id})` : "";
-    console.log(`${s.id}  ${formatDate(s.started_at)}  ${s.harness}  ${basename(s.project)}  ${s.events} events${parent}`);
+    const title = s.title ? `  "${singleLine(s.title)}"` : "";
+    console.log(`${s.id}  ${formatDate(s.started_at)}  ${s.harness}  ${basename(s.project)}  ${s.events} events${parent}${title}`);
+    const prompt = previewText(s.first_prompt, PREVIEW_CHARS);
+    if (prompt) console.log(`    ${prompt}`);
   }
+}
+
+function listCandidates() {
+  const { log } = currentLog();
+  const minSessions = Number(options.min);
+  if (!Number.isInteger(minSessions) || minSessions <= 0) throw new Error("--min must be a positive integer");
+  const project = options.everywhere ? null : currentProject();
+  const events = hotUncitedEvents(log, { project, since: hotSince(new Date()), minSessions, limit: Number(options.limit) });
+  if (events.length === 0) {
+    console.log(
+      project
+        ? `No uncited events in ${basename(project)} read in at least ${minSessions} sessions. Add --everywhere to check every project.`
+        : `No uncited events read in at least ${minSessions} sessions.`,
+    );
+    return;
+  }
+  for (const event of events) {
+    console.log(`${heading(event)}  (${event.sessions} ${event.sessions === 1 ? "session" : "sessions"})`);
+    console.log(`    ${previewText(event.content, CANDIDATE_CHARS)}`);
+  }
+}
+
+function recordFactCommand(factText) {
+  if (!factText) throw new Error("give the fact text to record");
+  const sources = parseEventIds(options.from);
+  const supersedesId = options.supersedes !== undefined ? parsePositiveInt(options.supersedes, "--supersedes") : null;
+  const expiresInDays = parseExpires(options.expires);
+  const { log, session } = currentLog();
+  const project = options.everywhere ? EVERYWHERE : currentProject();
+  const now = new Date();
+
+  const recorded = recordFact(log, {
+    project,
+    fact: factText,
+    sources,
+    supersedesId,
+    sessionId: session?.sessionId ?? null,
+    at: now.toISOString(),
+  });
+
+  if (options.pin || expiresInDays > 0) {
+    pin(redis, { ...recorded, expiresInDays, now });
+  }
+  syncCacheBestEffort(log, [project, ...(recorded.supersededProject ? [recorded.supersededProject] : [])]);
+
+  const notes = [];
+  if (supersedesId !== null) notes.push(`supersedes fact ${supersedesId}`);
+  if (options.pin || expiresInDays > 0) notes.push("pinned");
+  const suffix = notes.length > 0 ? ` [${notes.join(", ")}]` : "";
+  console.log(`Recorded fact ${recorded.id} for ${scopeTitle(project)} (cites events ${recorded.sources.join(", ")})${suffix}.`);
 }
 
 function describeLog() {
@@ -161,20 +248,22 @@ function queryLog(sql) {
 
 function pinFact(id) {
   if (!id) throw new Error("give the id of the fact to pin");
+  const expiresInDays = parseExpires(options.expires);
   const log = openLog(LOG_PATH);
   const fact = factOf(log, Number(id));
   if (!fact) throw new Error(`no fact ${id}`);
   if (fact.superseded_by) throw new Error(`fact ${id} is superseded by fact ${fact.superseded_by}; pin that one`);
-  pin(redis, { ...fact, expiresInDays: Number(options.expires ?? 0), now: new Date() });
+  pin(redis, { ...fact, expiresInDays, now: new Date() });
   syncCacheBestEffort(log, [fact.project]);
   console.log(`Pinned fact ${id} for ${scopeTitle(fact.project)}.`);
 }
 
 function forgetFact(id) {
   if (!id) throw new Error("give the id of the fact to forget");
-  const scope = options.everywhere ? EVERYWHERE : currentProject();
+  const log = openLog(LOG_PATH);
+  const scope = options.everywhere ? EVERYWHERE : (factOf(log, Number(id))?.project ?? currentProject());
   const forgot = forget(redis, scope, id);
-  syncCacheBestEffort(openLog(LOG_PATH), [scope]);
+  syncCacheBestEffort(log, [scope]);
   console.log(forgot ? `Forgot fact ${id} for ${scopeTitle(scope)}.` : `No fact ${id} pinned for ${scopeTitle(scope)}.`);
 }
 
@@ -253,6 +342,36 @@ function singleLine(text) {
 
 function formatDate(timestamp) {
   return timestamp?.slice(0, 10) ?? "unknown";
+}
+
+function hotSince(now) {
+  return new Date(now.getTime() - HOT_DAYS * DAY_MS).toISOString();
+}
+
+function parseExpires(raw) {
+  if (raw === undefined) return 0;
+  const days = Number(raw);
+  if (!Number.isFinite(days) || days <= 0) throw new Error("--expires must be a positive number of days");
+  return days;
+}
+
+function parsePositiveInt(raw, flag) {
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${flag} must be a positive integer`);
+  return value;
+}
+
+function parseEventIds(raw) {
+  if (!raw) throw new Error("give one or more event IDs with --from");
+  return raw.split(",").map((part) => parsePositiveInt(part.trim(), "--from"));
+}
+
+function previewText(text, limit) {
+  if (!text) return "";
+  const body = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/)?.[1] ?? text;
+  const cleaned = singleLine(body.replace(/<\/?USER_REQUEST>/g, " ")).trim();
+  if (cleaned.length <= limit) return cleaned;
+  return `${cleaned.slice(0, limit - 1)}…`;
 }
 
 function truncateOutput(text, limit) {

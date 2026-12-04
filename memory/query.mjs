@@ -1,10 +1,12 @@
 import { constants } from "node:sqlite";
 import { maskSecrets } from "./mask.mjs";
 
-/** Sessions and events are append-only logs; ad-hoc SQL queries may only modify fact tables. */
-const WRITABLE = /^(facts|fact_sources|fact_changes|facts_fts(_\w+)?)$/;
-/** Allow cascading deletes from `accesses` when deleting a fact, but deny direct inserts or edits. */
-const DELETABLE = "accesses";
+/**
+ * Sessions and events are append-only logs; ad-hoc SQL queries may only insert facts/citations
+ * or mark `facts.superseded_by` (plus the resulting FTS5/cache-queue triggers).
+ */
+const INSERTABLE = new Set(["facts", "fact_sources"]);
+const FTS_SHADOW = /^facts_fts(_\w+)?$/;
 const WRITES = new Set([constants.SQLITE_INSERT, constants.SQLITE_UPDATE, constants.SQLITE_DELETE]);
 const ALLOWED = new Set([
   constants.SQLITE_SELECT,
@@ -33,11 +35,22 @@ export function runQuery(log, sql) {
 
 function guarded(log, sql) {
   let writes = false;
-  log.setAuthorizer((action, table) => {
+  log.setAuthorizer((action, table, column, _db, trigger) => {
     if (ALLOWED.has(action)) return constants.SQLITE_OK;
     if (action === constants.SQLITE_PRAGMA && READABLE_PRAGMAS.has(table)) return constants.SQLITE_OK;
-    if ((WRITES.has(action) && WRITABLE.test(table ?? "")) || (action === constants.SQLITE_DELETE && table === DELETABLE)) {
+    if (action === constants.SQLITE_INSERT && INSERTABLE.has(table)) {
       writes = true;
+      return constants.SQLITE_OK;
+    }
+    if (action === constants.SQLITE_UPDATE && table === "facts" && column === "superseded_by") {
+      writes = true;
+      return constants.SQLITE_OK;
+    }
+    if (action === constants.SQLITE_INSERT && table === "fact_changes" && trigger === "facts_changed") {
+      writes = true;
+      return constants.SQLITE_OK;
+    }
+    if (writes && WRITES.has(action) && FTS_SHADOW.test(table ?? "") && (table !== "facts_fts" || Boolean(trigger))) {
       return constants.SQLITE_OK;
     }
     return constants.SQLITE_DENY;

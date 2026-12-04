@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { antigravity } from "../harnesses/antigravity.mjs";
@@ -29,9 +29,38 @@ test("ingests Claude Code transcript events and links tool results to tool calls
     { kind: "tool_result", tool: "Bash", content: "listening on 8443" },
     { kind: "assistant", tool: null, content: "The tunnel listens on 8443." },
   ]);
-  assert.deepEqual({ ...log.prepare("SELECT harness, project, cwd, started_at FROM sessions WHERE id = 's1'").get() }, {
-    harness: "claude", project: cwd, cwd, started_at: at,
+  assert.deepEqual({ ...log.prepare("SELECT harness, project, cwd, title, started_at FROM sessions WHERE id = 's1'").get() }, {
+    harness: "claude", project: cwd, cwd, title: "Tunnel setup", started_at: at,
   });
+});
+
+test("captures and updates session titles across Claude, pi, and Antigravity while masking secrets", () => {
+  const log = emptyLog();
+  const dir = scratch();
+  const token = fakeToken();
+
+  const claudeTranscript = jsonl(join(dir, "c1.jsonl"), [
+    claudeSaid("user", "hello"),
+    { type: "custom-title", customTitle: `Old ${token}` },
+    { type: "custom-title", customTitle: `Debug ${token}` },
+  ]);
+  ingest(log, claude, { sessionId: "c1", transcript: claudeTranscript, cwd: dir });
+  assert.equal(log.prepare("SELECT title FROM sessions WHERE id = 'c1'").get().title, "Debug [masked: github-pat]");
+
+  const piTranscript = jsonl(join(dir, "p1.jsonl"), [
+    { type: "session", version: 3, id: "p1", timestamp: at, cwd: dir },
+    { type: "session_info", id: "si1", parentId: null, timestamp: at, name: "Refactor memory" },
+    { type: "message", id: "m1", parentId: "si1", timestamp: at, message: { role: "user", content: "hi" } },
+  ]);
+  ingest(log, pi, { sessionId: "p1", transcript: piTranscript, cwd: dir });
+  assert.equal(log.prepare("SELECT title FROM sessions WHERE id = 'p1'").get().title, "Refactor memory");
+
+  const agyBase = join(dir, "ag");
+  const agyTranscript = jsonl(join(agyBase, "brain", "g1", ".system_generated", "logs", "transcript.jsonl"), [antigravitySteps[0]]);
+  mkdirSync(join(agyBase, "annotations"), { recursive: true });
+  writeFileSync(join(agyBase, "annotations", "g1.pbtxt"), 'title: "Antigravity \\"Title\\""\n');
+  ingest(log, antigravity, { sessionId: "g1", transcript: agyTranscript, cwd: dir });
+  assert.equal(log.prepare("SELECT title FROM sessions WHERE id = 'g1'").get().title, 'Antigravity "Title"');
 });
 
 test("skips virtual sub-calls in Code Mode so only the enclosing script call and result are logged", () => {

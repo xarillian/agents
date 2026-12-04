@@ -34,13 +34,24 @@ export function factsCiting(log, eventIds) {
     .all(JSON.stringify(eventIds)).map(({ fact_id }) => fact_id);
 }
 
+export function activeFactsCiting(log, eventId) {
+  return log.prepare(`
+    SELECT fs.fact_id
+    FROM fact_sources fs
+    JOIN facts f ON f.id = fs.fact_id
+    WHERE fs.event_id = ? AND f.superseded_by IS NULL
+    ORDER BY fs.fact_id
+  `).all(eventId).map(({ fact_id }) => fact_id);
+}
+
 export function supersedes(log, factId) {
   return log.prepare("SELECT id FROM facts WHERE superseded_by = ? ORDER BY id").all(factId).map(({ id }) => id);
 }
 
 export function listSessions(log, { project, since, limit }) {
   return log.prepare(`
-    SELECT s.id, s.harness, s.project, s.parent_session_id, s.started_at, s.ended_at, COUNT(e.id) AS events
+    SELECT s.id, s.harness, s.project, s.title, s.parent_session_id, s.started_at, s.ended_at, COUNT(e.id) AS events,
+           (SELECT content FROM events WHERE session_id = s.id AND kind = 'user' ORDER BY seq LIMIT 1) AS first_prompt
     FROM sessions s LEFT JOIN events e ON e.session_id = s.id
     WHERE (? IS NULL OR s.project = ?) AND (? IS NULL OR s.started_at >= ?)
     GROUP BY s.id
@@ -52,7 +63,7 @@ export function describe(log) {
   return {
     tables: log.prepare(`
       SELECT sql FROM sqlite_master
-      WHERE type = 'table' AND name IN ('sessions', 'events', 'facts', 'fact_sources', 'accesses')
+      WHERE type = 'table' AND name IN ('sessions', 'events', 'event_reads', 'facts', 'fact_sources', 'accesses')
       ORDER BY name`).all().map((row) => row.sql),
     kinds: log.prepare("SELECT kind, COUNT(*) AS events FROM events GROUP BY kind ORDER BY events DESC").all(),
     projects: log.prepare(`
@@ -69,6 +80,36 @@ export function recordAccess(log, factIds, sessionId, at) {
     INSERT INTO accesses (fact_id, session_id, at) VALUES (?, ?, ?)
     ON CONFLICT (fact_id, session_id) DO UPDATE SET at = excluded.at`);
   for (const id of new Set(factIds)) record.run(id, sessionId, at);
+}
+
+export function recordEventRead(log, eventId, sessionId, at) {
+  log.prepare(`
+    INSERT INTO event_reads (event_id, session_id, at) VALUES (?, ?, ?)
+    ON CONFLICT (event_id, session_id) DO UPDATE SET at = excluded.at`).run(eventId, sessionId, at);
+}
+
+export function eventReadSessions(log, eventId, since) {
+  return log.prepare("SELECT COUNT(*) AS sessions FROM event_reads WHERE event_id = ? AND at >= ?")
+    .get(eventId, since).sessions;
+}
+
+export function hotUncitedEvents(log, { project, since, minSessions, limit }) {
+  return log.prepare(`
+    SELECT e.id, e.session_id, e.seq, e.at, e.kind, e.tool, e.content, s.project, COUNT(er.session_id) AS sessions
+    FROM events e
+    JOIN sessions s ON s.id = e.session_id
+    JOIN event_reads er ON er.event_id = e.id
+    WHERE (? IS NULL OR s.project = ?)
+      AND er.at >= ?
+      AND NOT EXISTS (
+        SELECT 1 FROM fact_sources fs
+        JOIN facts f ON f.id = fs.fact_id
+        WHERE fs.event_id = e.id AND f.superseded_by IS NULL
+      )
+    GROUP BY e.id
+    HAVING sessions >= ?
+    ORDER BY sessions DESC, MAX(er.at) DESC
+    LIMIT ?`).all(project, project, since, minSessions, limit);
 }
 
 export function hotFacts(log, { scope, since, limit, excluding }) {

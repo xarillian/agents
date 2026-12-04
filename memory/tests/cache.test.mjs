@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { forget, pin, pinnedIn, redisAt } from "../cache.mjs";
+import { forget, hotIn, pin, pinnedIn, redisAt, replaceHot } from "../cache.mjs";
 import { PINNED_PER_SCOPE, sessionContext } from "../context.mjs";
 import { EVERYWHERE } from "../log.mjs";
 import { scratch, startRedis } from "./support.mjs";
@@ -78,4 +78,17 @@ test("still includes query instructions when Redis is unreachable", () => {
 
   assert.match(context, /memory search/);
   assert.match(context, /Facts from the log are unavailable/);
+});
+
+test("replaces hot facts cleanly without leaving staging keys", async (t) => {
+  const redis = await startRedis(t);
+
+  replaceHot(redis, "/dev/app", [
+    { id: 1, fact: "first", sources: [1], sessions: 2 },
+    { id: 2, fact: "second", sources: [2], sessions: 4 },
+  ]);
+  replaceHot(redis, "/dev/app", [{ id: 3, fact: "third", sources: [3], sessions: 5 }]);
+
+  assert.deepEqual(hotIn(redis, "/dev/app").map(({ id }) => id), [3]);
+  assert.deepEqual(redis("KEYS", "memory:hot:/dev/app:staging*"), []);
 });

@@ -9,8 +9,9 @@ const MEMORY = "~/.agents/bin/memory";
 function instructions(project) {
   return `Past sessions on this machine are kept in a SQLite log, which holds what earlier sessions saw and settled. This project is ${project}.
 - \`${MEMORY} search "<words>"\` shows snippets around matching facts and events (FTS5 syntax; quote words with punctuation). \`read <event id> [--around n]\` reads an event and its neighbours, and \`read <fact id> --fact\` reads a fact. Read a window instead of a full session.
-- \`list\` shows recent sessions, \`describe\` shows the schema and stats, and \`query "<sql>"\` runs one SQL statement, e.g. \`SELECT seq, kind, content FROM events WHERE session_id = '<id>' AND seq BETWEEN 40 AND 50\`.
-- \`facts\` (id, project, fact, written_at, superseded_by) store durable findings, citing events in \`fact_sources\` (fact_id, event_id). \`project\` is a repo path or '${EVERYWHERE}'. Queries can only write to \`facts\` and \`fact_sources\`. When a fact becomes outdated, insert its replacement and set the old row's \`superseded_by\` to the new ID.
+- \`list\` shows recent sessions with titles and opening prompts, \`candidates\` surfaces frequently read events with no fact yet, and \`describe\` shows the schema and stats.
+- \`${MEMORY} record "<fact>" --from <event ids> [--everywhere] [--supersedes <fact id>] [--pin]\` stores a durable fact citing its source events. \`facts\` is append-only; supersede outdated facts instead of editing or deleting them.
+- \`query "<sql>"\` runs one SQL statement; writes are limited to inserting \`facts\`/\`fact_sources\` or setting \`facts.superseded_by\`.
 - Frequently read facts are injected at session start. \`memory pin <fact id>\` pins a fact regardless of access count, \`forget <fact id>\` unpins it, and \`pinned\` lists active facts.`;
 }
 
@@ -25,11 +26,13 @@ export function shownByScope(redis, project) {
 }
 
 export function pinnedLine({ id, fact, sources }) {
-  return `- [fact ${id}, pinned] ${fact} [events ${sources.join(", ")}]`;
+  const cited = sources.length > 0 ? ` [events ${sources.join(", ")}]` : "";
+  return `- [fact ${id}, pinned] ${fact}${cited}`;
 }
 
 export function hotLine({ id, fact, sources, sessions }) {
-  return `- [fact ${id}, looked up in ${sessions} ${sessions === 1 ? "session" : "sessions"}] ${fact} [events ${sources.join(", ")}]`;
+  const cited = sources.length > 0 ? ` [events ${sources.join(", ")}]` : "";
+  return `- [fact ${id}, looked up in ${sessions} ${sessions === 1 ? "session" : "sessions"}] ${fact}${cited}`;
 }
 
 function factSections(redis, project) {
