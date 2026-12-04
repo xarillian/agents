@@ -31,6 +31,10 @@ persist_redis_writes() {
         redis-cli ping >/dev/null 2>&1 && break
         sleep 0.2
     done
+    if ! redis-cli ping >/dev/null 2>&1; then
+        echo "redis is installed but not answering; start it (\`brew services start redis\`, or \`redis-server\`) and run this again" >&2
+        exit 1
+    fi
     redis-cli config set appendonly yes >/dev/null
     redis-cli config rewrite >/dev/null
 }

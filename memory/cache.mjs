@@ -11,6 +11,9 @@ const hotOf = (scope) => `memory:hot:${scope}`;
 
 export class RedisUnavailable extends Error {}
 
+const NOT_INSTALLED = "Redis is not installed; run scripts/setup.sh, or `brew install redis` and `brew services start redis`";
+const NOT_ANSWERING = "Redis is not answering on this machine; start it with `brew services start redis`";
+
 export function redisAt(...connection) {
   return (...command) => {
     let stdout;
@@ -19,8 +22,8 @@ export function redisAt(...connection) {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       });
-    } catch {
-      throw new RedisUnavailable("Redis is unavailable on this machine");
+    } catch (error) {
+      throw new RedisUnavailable(error.code === "ENOENT" ? NOT_INSTALLED : NOT_ANSWERING);
     }
     return JSON.parse(stdout);
   };

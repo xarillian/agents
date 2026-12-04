@@ -80,6 +80,14 @@ test("still includes query instructions when Redis is unreachable", () => {
   assert.match(context, /Facts from the log are unavailable/);
 });
 
+test("tells how to install Redis when redis-cli is missing", (t) => {
+  const path = process.env.PATH;
+  process.env.PATH = scratch();
+  t.after(() => { process.env.PATH = path; });
+
+  assert.throws(() => redisAt()("PING"), /Redis is not installed; run scripts\/setup\.sh, or `brew install redis`/);
+});
+
 test("replaces hot facts cleanly without leaving staging keys", async (t) => {
   const redis = await startRedis(t);
 
