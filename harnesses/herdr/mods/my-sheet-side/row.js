@@ -1,9 +1,5 @@
-// Pure title and subtitle formatting helpers for the agents list.
-
-// Drops what an agent puts before its title: a status glyph or spinner and the separator
-// after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
-// Stops at an opening bracket or quote, so a title that starts with one ("[web] login") keeps it,
-// and at an emoji ("🔴 login", "❤️ deploy"), except for known status marks.
+// Strip leading status glyphs/spinners ("✦  Working", "⠋ - Thinking") and Codex's "[ ! ] " / "[ . ] " markers.
+// Preserves leading brackets/quotes ("[web] login") and ordinary emojis ("🔴 login"), except known status marks.
 export const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
 
 export function agentTitle(tab, lead, terminal) {
@@ -11,11 +7,11 @@ export function agentTitle(tab, lead, terminal) {
   if (lead?.app === "antigravity" && labeled) return labeled;
   const prog = lead?.program?.name;
   const live = clean(lead?.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
+  // Test the raw title before clean() strips a leading ~ or / on path titles.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== (lead?.terminal ?? lead?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead?.program?.key;
-  // The agent's own title outranks the tab's name, so a session renamed in the agent renames its row.
-  return telling ? live : (tab?.name || prog || "");
+  const hasCustomTitle = live && live !== (lead?.terminal ?? lead?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead?.program?.key;
+  // Prefer the agent's live title over the tab name so in-agent renames update the row.
+  return hasCustomTitle ? live : (tab?.name || prog || "");
 }
 
 export function rowDisplay(agent, rawTitle, { showSpace = true } = {}) {

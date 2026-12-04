@@ -19,7 +19,6 @@ const request = (uncached: number, read: number, written: number): TurnUsage => 
   output_tokens: 1200,
 })
 
-/** Stands in for the engine: its own hint line, the session's figures, git, and the model. */
 function standInForEngine(on: On, options: { env?: Record<string, string>; commands?: string[][] } = {}) {
   const world: World = {
     usage: { startedAt: 0, context: { tokens: 84250, window: 200000, percent: 42 }, rateLimits: [], cost: { usd: 1.2345 } },
@@ -58,7 +57,6 @@ async function startSession($: Engine, on: On) {
   return world
 }
 
-/** One model request of the main conversation (or a subagent's, given its id). */
 async function modelAnswers($: Engine, world: World, usage: TurnUsage, agentId?: string) {
   world.nextRequest = usage
   const stream = $.turn.step({ turnId: 'turn', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1, agentId })
@@ -92,32 +90,32 @@ const withLimits = (world: World) => {
   }
 }
 
-describe('the footer under the prompt', () => {
-  test('keeps the engine’s hint line, so the permission mode still shows', async ($, on) => {
+describe('prompt footer', () => {
+  test("preserves the engine's hint line for permission mode", async ($, on) => {
     await startSession($, on)
 
     expect(await footerOn($, 'terminal')).toContain(AUTO_MODE)
   })
 
-  test('shows where the session runs, home folded to ~, on which branch and model', async ($, on) => {
+  test('displays cwd with home abbreviated to ~, git branch, and model name', async ($, on) => {
     await startSession($, on)
 
     expect(await footerOn($, 'terminal')).toContain('~/.agents · main · opus-5-5')
   })
 
-  test('shows the context fill as a meter and a whole percentage', async ($, on) => {
+  test('displays context utilization meter and rounded percentage', async ($, on) => {
     await startSession($, on)
 
     expect(await footerOn($, 'terminal')).toContain('▰▰▰▰▱▱▱▱▱▱ 42%')
   })
 
-  test('shows what the session has cost, to the cent', async ($, on) => {
+  test('formats session cost to two decimal places', async ($, on) => {
     await startSession($, on)
 
     expect(await footerOn($, 'terminal')).toContain('$1.23')
   })
 
-  test('after the model answers, shows how much of the prompt the cache served', async ($, on) => {
+  test('shows cache reuse percentage after a model response', async ($, on) => {
     const world = await startSession($, on)
 
     await modelAnswers($, world, request(100, 9000, 900))
@@ -125,20 +123,20 @@ describe('the footer under the prompt', () => {
     expect(await footerOn($, 'terminal')).toContain('◈ 90%')
   })
 
-  test('shows what remains of each rate-limit window, the session window first', async ($, on) => {
+  test('orders rate-limit remaining percentages with session window first', async ($, on) => {
     const world = await startSession($, on)
     withLimits(world)
 
     expect(await footerOn($, 'terminal')).toContain('◆ 66% 77%')
   })
 
-  test('without rate limits there is no limits figure', async ($, on) => {
+  test('omits rate-limit indicator when no limits exist', async ($, on) => {
     await startSession($, on)
 
     expect(await footerOn($, 'terminal')).not.toContain('◆')
   })
 
-  test('a narrow terminal keeps the figures and gives up the place and model', async ($, on) => {
+  test('drops meter and location on narrow terminals while keeping percentage and cost', async ($, on) => {
     const world = await startSession($, on)
     await modelAnswers($, world, request(100, 9000, 900))
 
@@ -150,7 +148,7 @@ describe('the footer under the prompt', () => {
     expect(footer).not.toContain('opus-5-5')
   })
 
-  test('/clear starts the ledger over', async ($, on) => {
+  test('resets token ledger on /clear', async ($, on) => {
     const world = await startSession($, on)
     await modelAnswers($, world, request(100, 9000, 900))
 
@@ -159,15 +157,15 @@ describe('the footer under the prompt', () => {
     expect(await footerOn($, 'terminal')).not.toContain('◈')
   })
 
-  test('on the desktop the engine draws its own hint', async ($, on) => {
+  test('leaves desktop hint rendering to the engine', async ($, on) => {
     await startSession($, on)
 
     expect(await footerOn($, 'desktop')).toBe(AUTO_MODE)
   })
 })
 
-describe('the rate limits card', () => {
-  test('names each window with what is left and when it resets', async ($, on) => {
+describe('rate limits card', () => {
+  test('lists each rate-limit window with remaining share and reset countdown', async ($, on) => {
     const world = await startSession($, on)
     withLimits(world)
     const footer = await footerOn($, 'terminal')
@@ -176,7 +174,7 @@ describe('the rate limits card', () => {
     expect(footer).toContain('weekly (7d)   77% left ↻ 6d4h')
   })
 
-  test('the reset countdown keeps time while the session sits idle', async ($, on) => {
+  test('updates reset countdowns periodically while idle', async ($, on) => {
     const world = await startSession($, on)
     withLimits(world)
     const footer = await $.ui.mount({ plugin: 'footer', surface: 'terminal', component: 'PromptHint', props: HINT })
@@ -187,8 +185,8 @@ describe('the rate limits card', () => {
   })
 })
 
-describe('the cache card', () => {
-  test('carries the tokens spent and what the cache read and stored', async ($, on) => {
+describe('cache card', () => {
+  test('displays token totals for input, output, cache read, and cache write', async ($, on) => {
     const world = await startSession($, on)
 
     await modelAnswers($, world, request(100, 9000, 900))
@@ -196,7 +194,7 @@ describe('the cache card', () => {
     expect(await footerOn($, 'terminal')).toContain('↑100 in  ↓1.2k out  9.0k read  900 stored')
   })
 
-  test('waits behind the badge until /cache-history pins it', async ($, on) => {
+  test('pins the cache card on /cache-history', async ($, on) => {
     const world = await startSession($, on)
     await modelAnswers($, world, request(100, 9000, 900))
 
@@ -205,7 +203,7 @@ describe('the cache card', () => {
     expect(await footerOn($, 'terminal')).toContain('Cache reuse · pinned')
   })
 
-  test('charts the main conversation only', async ($, on) => {
+  test('excludes subagent requests from the cache reuse chart', async ($, on) => {
     const world = await startSession($, on)
     await modelAnswers($, world, request(100, 9000, 900))
     await modelAnswers($, world, request(100, 0, 9000), 'subagent')
@@ -213,7 +211,7 @@ describe('the cache card', () => {
     expect(await footerOn($, 'terminal')).toContain('90.0% latest · 1 request')
   })
 
-  test('a second /cache-history unpins it', async ($, on) => {
+  test('unpins the cache card on a second /cache-history', async ($, on) => {
     const world = await startSession($, on)
     await modelAnswers($, world, request(100, 9000, 900))
 

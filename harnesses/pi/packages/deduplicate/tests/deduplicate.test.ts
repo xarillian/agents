@@ -4,7 +4,7 @@ import deduplicate, { removeDuplicateContext } from "../index.ts";
 
 const context = (path: string, content: string) => ({ path, content });
 
-test("a later context file repeating earlier instructions is dropped", () => {
+test("drops later context files with duplicate content", () => {
 	const global = context("/home/me/.pi/agent/AGENTS.md", "Be concise.");
 	const project = context("/home/me/.agents/AGENTS.md", "Be concise.");
 	const local = context("/home/me/.agents/packages/AGENTS.md", "Local.");
@@ -12,14 +12,14 @@ test("a later context file repeating earlier instructions is dropped", () => {
 	assert.deepEqual(removeDuplicateContext([global, project, local]), [global, local]);
 });
 
-test("context files with distinct instructions are all kept", () => {
+test("keeps context files with distinct content", () => {
 	const global = context("/global/AGENTS.md", "Same.");
 	const project = context("/project/AGENTS.md", "Changed by another extension.");
 
 	assert.deepEqual(removeDuplicateContext([global, project]), [global, project]);
 });
 
-test("the handler edits context files and leaves the prompt for Pi to build", () => {
+test("mutates contextFiles in place on before_agent_start without overriding the prompt", () => {
 	let handler: Function = () => {};
 	deduplicate({ on: (_event: string, registered: Function) => (handler = registered) } as never);
 	const global = context("/global/AGENTS.md", "Same.");

@@ -53,10 +53,9 @@ export const register: Register = on => {
 }
 
 /**
- * The engine says what was last highlighted, and keeps saying it after a click
- * or Esc has cleared the highlight from the screen. So a selection is offered
- * once, withdrawn when typing takes the highlight down, and otherwise left to
- * expire. Text already in the draft is the person editing, not quoting.
+ * `$.ui.selection()` continues returning the last selection even after a click or Esc clears it.
+ * Offer each selection once, withdraw it when typing or prompt edits occur, and expire untouched
+ * offers after `OFFER_MS`. Text already present in the prompt is assumed to be an edit, not a quote.
  */
 async function checkSelection($: EngineInterface) {
   const text = (await $.ui.selection())?.text.trim() || null

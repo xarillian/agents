@@ -4,12 +4,11 @@ import { spaces, panes, terminals, checking, run, openOverlay, theme, window, sh
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
-const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+// Keep in sync with my-sheet-side/row.js (mods cannot import across mod directories).
+const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
 const TAB_HEIGHT = 35;
 
-// A tab follows its agent's live title, as the agents list does, so a session
-// renamed in the agent renames its tab; the tab's own name is the fallback.
+// Prefer the agent's live title over the tab name so in-agent renames update the tab.
 function label(tab, lead, terminal) {
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : prog ?? "Terminal";
@@ -17,10 +16,10 @@ function label(tab, lead, terminal) {
   const labeled = clean(terminal?.labels?.["agent.title"]);
   if (lead.app === "antigravity" && labeled) return labeled;
   const live = clean(lead.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
+  // Test the raw title before clean() strips a leading ~ or / on path titles.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return telling ? live : base;
+  const hasCustomTitle = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
+  return hasCustomTitle ? live : base;
 }
 
 // Elements can't paint gradients, so the fade is thin slices of the bar's own color, ramping up its alpha.

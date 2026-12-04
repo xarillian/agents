@@ -16,7 +16,6 @@ const BAND = {
 
 type Screen = { highlight?: string; draft: string; cursor: number; sent: string[]; replies: string[] }
 
-/** Stands in for the engine: what is highlighted, what the prompt holds, and what was sent. */
 function standInForEngine(on: On) {
   const screen: Screen = { draft: '', cursor: 0, sent: [], replies: [] }
 
@@ -60,7 +59,6 @@ async function highlight(session: Session, text: string | undefined) {
   await session.clock.advance(400)
 }
 
-/** Highlights text, then clicks Quote on the band, as the person does with the mouse. */
 async function quote(session: Session, text: string) {
   await highlight(session, text)
   const band = await mountBand(session)
@@ -68,7 +66,6 @@ async function quote(session: Session, text: string) {
   await band.unmount()
 }
 
-/** Puts words in the prompt as if typed, with the cursor left at their end. */
 function type(session: Session, text: string) {
   session.screen.draft = text
   session.screen.cursor = text.length
@@ -84,22 +81,22 @@ const shown = async (session: Session) => {
 }
 
 for (const surface of SURFACES) {
-  describe(`writing a reply on the ${surface}`, () => {
-    test('highlighting text offers to quote it', async ($, on) => {
+  describe(`quote offer band on ${surface}`, () => {
+    test('offers to quote selected text', async ($, on) => {
       const session = await startSession($, on, surface)
       await highlight(session, 'source has three producers and zero consumers.')
 
       expect(await shown(session)).toContain('source has three producers and zero consumers.')
     })
 
-    test('with nothing highlighted and nothing quoted the band is the engine’s', async ($, on) => {
+    test("renders the engine's band when nothing is highlighted or offered", async ($, on) => {
       const session = await startSession($, on, surface)
       await highlight(session, undefined)
 
       expect(await shown(session)).toEqual(['engine'])
     })
 
-    test('quoting puts the highlight at the cursor as its own paragraph', async ($, on) => {
+    test('inserts quoted text at cursor as its own paragraph', async ($, on) => {
       const session = await startSession($, on, surface)
       type(session, 'two things first:')
 
@@ -108,7 +105,7 @@ for (const surface of SURFACES) {
       expect(session.screen.draft).toBe('two things first:\n\n> source has three producers.\n\n')
     })
 
-    test('sending leaves the message as typed', async ($, on) => {
+    test('preserves submitted message text verbatim', async ($, on) => {
       const session = await startSession($, on, surface)
       await quote(session, 'source has three producers.')
 
@@ -117,7 +114,7 @@ for (const surface of SURFACES) {
       expect(session.screen.sent).toEqual(['> source has three producers.\n\new, drop it\n\nalso, how is the build?'])
     })
 
-    test('a highlight cut from the middle of a reply is quoted with ellipses where it was cut', async ($, on) => {
+    test('adds ellipses around a mid-sentence selection from a reply', async ($, on) => {
       const session = await startSession($, on, surface)
       session.screen.replies = ['source has three producers and zero consumers.']
 
@@ -126,7 +123,7 @@ for (const surface of SURFACES) {
       expect(session.screen.draft).toBe('> …three producers…\n\n')
     })
 
-    test('a quoted highlight is not offered again', async ($, on) => {
+    test('does not re-offer text after it has been quoted', async ($, on) => {
       const session = await startSession($, on, surface)
       await quote(session, 'quoted once')
 
@@ -135,7 +132,7 @@ for (const surface of SURFACES) {
       expect(await shown(session)).not.toContain('❝')
     })
 
-    test('dismissing drops the offer', async ($, on) => {
+    test('dismisses the offer when the dismiss button is pressed', async ($, on) => {
       const session = await startSession($, on, surface)
       await highlight(session, 'not this one')
       const band = await mountBand(session)
@@ -145,7 +142,7 @@ for (const surface of SURFACES) {
       expect(await band.drawn()).toMatchObject({ children: ['engine'] })
     })
 
-    test('an offer left alone expires, since a click away leaves no trace the mod can see', async ($, on) => {
+    test('expires an untouched offer after the timeout', async ($, on) => {
       const session = await startSession($, on, surface)
       await highlight(session, 'left alone')
       expect(await shown(session)).toContain('left alone')
@@ -155,7 +152,7 @@ for (const surface of SURFACES) {
       expect(await shown(session)).toEqual(['engine'])
     })
 
-    test('clearing the highlight withdraws the offer', async ($, on) => {
+    test('withdraws the offer when the selection clears', async ($, on) => {
       const session = await startSession($, on, surface)
       await highlight(session, 'gone soon')
       await highlight(session, undefined)
@@ -163,7 +160,7 @@ for (const surface of SURFACES) {
       expect(await shown(session)).toEqual(['engine'])
     })
 
-    test('text highlighted inside the prompt itself is editing, not quoting', async ($, on) => {
+    test('ignores selections that match text already in the prompt draft', async ($, on) => {
       const session = await startSession($, on, surface)
       session.screen.draft = 'please fix the eviction scan'
 

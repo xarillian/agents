@@ -21,7 +21,6 @@ export type FooterState = {
   isPinned: boolean
 }
 
-/** A figure on the glance row; one with a card raises it on hover. */
 type Figure = { runs: Run[]; hover?: { key: string; card: RenderElement; isPinned: boolean } }
 
 const PART_GAP = 2
@@ -30,11 +29,7 @@ const SIDE_GAP = 4
 /** Claude Code pads the hint row by two cells on each side. */
 const FOOTER_INSET = 4
 
-/**
- * The engine's own line carries the permission mode and the live pills. It is
- * drawn above the rest wherever it sits in the tree, and left out, the mode is
- * squeezed into a column beside the footer.
- */
+/** Keep the engine's hint line above the footer so the permission mode and live pills stay visible. */
 export function footer(table: Table, hint: RenderElement, state: FooterState, columns: number) {
   const { Box } = table
   const width = Math.max(1, columns - FOOTER_INSET)
@@ -42,23 +37,22 @@ export function footer(table: Table, hint: RenderElement, state: FooterState, co
   return (
     <Box flexDirection="column">
       {hint}
-      {glance(table, state, width)}
+      {renderStatusRow(table, state, width)}
     </Box>
   )
 }
 
-/** The figures on the left, the richest set that fits; where and on what model on the right, in the room left. */
-function glance(table: Table, state: FooterState, width: number) {
+function renderStatusRow(table: Table, state: FooterState, width: number) {
   const { Box } = table
-  const figures = fittingFigures(table, state, width)
+  const figures = fitMetrics(table, state, width)
   const room = width - figuresWidth(figures) - SIDE_GAP
-  const place = fittingPlace(state, room)
+  const place = fitLocation(state, room)
 
   return (
     <Box flexDirection="row" justifyContent="space-between" width={width}>
       <Box flexDirection="row" gap={PART_GAP}>
         {figures.map((figure, index) =>
-          figure.hover ? badge(table, figure.runs, figure.hover, cardShift(figures, index, width)) : line(table, figure.runs),
+          figure.hover ? badge(table, figure.runs, figure.hover, cardOffset(figures, index, width)) : line(table, figure.runs),
         )}
       </Box>
       {place && line(table, place)}
@@ -66,7 +60,7 @@ function glance(table: Table, state: FooterState, width: number) {
   )
 }
 
-function fittingFigures(table: Table, state: FooterState, width: number): Figure[] {
+function fitMetrics(table: Table, state: FooterState, width: number): Figure[] {
   const percent = contextPercent(state.context)
   const tone = percent !== undefined && percent > 90 ? 'error' : percent !== undefined && percent > 70 ? 'warning' : ACCENT
   const value = tinted(tone, percent === undefined ? '?' : `${Math.round(percent)}%`)
@@ -97,7 +91,6 @@ function cacheFigure(table: Table, { ledger, isPinned }: FooterState): Figure | 
   }
 }
 
-/** What remains of each rate-limit window, the session window first. */
 function limitsFigure(table: Table, { rateLimits, now }: FooterState): Figure | null {
   if (rateLimits.length === 0) return null
   const left = shortestFirst(rateLimits).map(limit => `${remaining(limit)}%`)
@@ -108,7 +101,7 @@ function limitsFigure(table: Table, { rateLimits, now }: FooterState): Figure | 
   }
 }
 
-function fittingPlace(state: FooterState, room: number): Run[] | null {
+function fitLocation(state: FooterState, room: number): Run[] | null {
   const model = plain(singleLine(state.model).replace(/^claude-/, ''))
   const location = [homePath(state.cwd, state.home), state.branch]
     .filter(part => part !== null)
@@ -119,8 +112,7 @@ function fittingPlace(state: FooterState, room: number): Run[] | null {
   return options.find(option => widthOf(option) <= room) ?? null
 }
 
-/** How far left a card moves from its badge so it stays on screen, never past the footer's own start. */
-function cardShift(figures: readonly Figure[], index: number, width: number): number {
+function cardOffset(figures: readonly Figure[], index: number, width: number): number {
   const start = figuresWidth(figures.slice(0, index)) + (index > 0 ? PART_GAP : 0)
   return Math.max(-start, Math.min(0, width - start - CARD_WIDTH))
 }
@@ -128,7 +120,7 @@ function cardShift(figures: readonly Figure[], index: number, width: number): nu
 const figuresWidth = (figures: readonly Figure[]) =>
   widthOf(figures.flatMap(figure => figure.runs)) + PART_GAP * (figures.length - 1)
 
-/** The engine rounds its percentage; worked out again from the tokens, the meter fills by the true share. */
+/** Compute exact percentage from raw tokens because the engine's `percent` field is pre-rounded. */
 function contextPercent({ tokens, window, percent }: SessionContextUsage): number | undefined {
   return tokens !== undefined && window > 0 ? (tokens / window) * 100 : percent
 }
@@ -139,7 +131,7 @@ function meter(percent: number | undefined, tone: string): Run[] {
   return [tinted(tone, '▰'.repeat(filled)), faint('▱'.repeat(10 - filled))]
 }
 
-/** Hovering the badge raises its card over the prompt, clear of the mode line; a pinned card stays up. */
+/** Position the hover card above the prompt so it clears the hint row; pinned cards stay open. */
 function badge(table: Table, runs: Run[], { key, card, isPinned }: NonNullable<Figure['hover']>, shift: number) {
   const { Box } = table
 

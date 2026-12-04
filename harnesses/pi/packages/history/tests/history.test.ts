@@ -18,7 +18,7 @@ async function writeSession(dir: string, name: string, entries: Entry[], tail = 
 	await writeFile(join(dir, `${name}.jsonl`), [header, ...lines].join("\n") + "\n" + tail);
 }
 
-test("prompts come back newest first, and a prompt sent twice appears once at its latest time", async () => {
+test("returns deduplicated prompts sorted newest first", async () => {
 	const project = join(await sessionsRoot(), "--project--");
 	await writeSession(project, "monday", [
 		{ role: "user", content: "fix the build", at: "2026-10-01T09:00:00Z" },
@@ -37,7 +37,7 @@ test("prompts come back newest first, and a prompt sent twice appears once at it
 	);
 });
 
-test("only what the user typed counts: replies, tool results, images, and blank prompts are left out", async () => {
+test("extracts only non-blank user text prompts, skipping replies, tool results, and images", async () => {
 	const project = join(await sessionsRoot(), "--project--");
 	await writeSession(project, "session", [
 		{ role: "user", content: [{ type: "text", text: "describe this" }, { type: "image", data: "…" }], at: "2026-10-01T09:00:00Z" },
@@ -51,7 +51,7 @@ test("only what the user typed counts: replies, tool results, images, and blank 
 	assert.deepEqual(prompts.map((prompt) => prompt.text), ["describe this"]);
 });
 
-test("a half-written prompt at the end of a live session is skipped, not fatal", async () => {
+test("skips truncated JSON lines at the tail of an active session file", async () => {
 	const project = join(await sessionsRoot(), "--project--");
 	await writeSession(project, "live", [{ role: "user", content: "first", at: "2026-10-01T09:00:00Z" }], '{"type":"message","message":{"role":"user","content":"sec');
 
@@ -60,13 +60,13 @@ test("a half-written prompt at the end of a live session is skipped, not fatal",
 	assert.deepEqual(prompts.map((prompt) => prompt.text), ["first"]);
 });
 
-test("a project without a session folder has no history yet rather than an error", async () => {
+test("returns empty list when project has no session folder", async () => {
 	const prompts = await readPrompts([join(await sessionsRoot(), "--never-used--")]);
 
 	assert.deepEqual(prompts, []);
 });
 
-test("every project folder under the sessions root is searched everywhere", async () => {
+test("collects prompts across all project directories for everywhere scope", async () => {
 	const root = await sessionsRoot();
 	await writeSession(join(root, "--alpha--"), "a", [{ role: "user", content: "alpha prompt", at: "2026-10-01T09:00:00Z" }]);
 	await writeSession(join(root, "--beta--"), "b", [{ role: "user", content: "beta prompt", at: "2026-10-02T09:00:00Z" }]);
@@ -76,7 +76,7 @@ test("every project folder under the sessions root is searched everywhere", asyn
 	assert.deepEqual(prompts.map((prompt) => prompt.text), ["beta prompt", "alpha prompt"]);
 });
 
-test("search finds the query anywhere in a prompt, ignoring case, and keeps newest first", () => {
+test("filters prompts with case-insensitive substring matching", () => {
 	const prompts = [
 		{ text: "Refactor the Footer", timestamp: 3 },
 		{ text: "add tests", timestamp: 2 },

@@ -10,7 +10,6 @@ export type OfferActions = {
   dismiss: () => void
 }
 
-/** Above the prompt: the current highlight, ready to quote. */
 export function offer({ Box, Button, Text }: Table, selection: string, actions: OfferActions) {
   return (
     <Box flexDirection="row" gap={1}>
@@ -24,7 +23,6 @@ export function offer({ Box, Button, Text }: Table, selection: string, actions: 
   )
 }
 
-/** The person's own message in the transcript, drawn as a thread. */
 export function quotedMessage(table: Table, text: string) {
   const { Box, Text } = table
 
@@ -36,7 +34,6 @@ export function quotedMessage(table: Table, text: string) {
   )
 }
 
-/** Each quote a card labelled with who said it, the reply hung under it, any other words left plain. */
 function thread(table: Table, text: string) {
   const { Box } = table
 
@@ -59,7 +56,7 @@ function threadPart(table: Table, part: Part) {
   return part.lines.map(line => <Text wrap="wrap">{line || ' '}</Text>)
 }
 
-/** The label is drawn after the card so it lands on top of the border it sits in. */
+/** Render the label after the bordered box so it overlays the top border. */
 function quoteCard({ Box, Text }: Table, lines: string[]) {
   return (
     <Box flexDirection="column" alignSelf="flex-start">

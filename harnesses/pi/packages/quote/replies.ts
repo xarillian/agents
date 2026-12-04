@@ -2,7 +2,6 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
 const REPLIES_SEARCHED = 10;
 
-/** The assistant's latest replies on the current branch, newest first, as the text they showed. */
 export function recentReplies(branch: readonly SessionEntry[]): string[] {
 	return branch
 		.flatMap((entry) => (entry.type === "message" && entry.message.role === "assistant" ? [replyText(entry.message.content)] : []))

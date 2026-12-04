@@ -26,35 +26,35 @@ export async function discoverCredentials(sources: CredentialSources = {}): Prom
 }
 
 function tokenCredential(value: unknown): Credential | undefined {
-	const token = string(value);
+	const token = asNonEmptyString(value);
 	return token ? { token } : undefined;
 }
 
 function claudeLocalCredential(body: unknown, now: number): Credential | undefined {
-	const oauth = record(record(body)?.claudeAiOauth);
-	return oauth && fresh(oauth.expiresAt, now, true) ? tokenCredential(oauth.accessToken) : undefined;
+	const oauth = asObject(asObject(body)?.claudeAiOauth);
+	return oauth && isUnexpired(oauth.expiresAt, now, true) ? tokenCredential(oauth.accessToken) : undefined;
 }
 
 function runtimeCredential(body: unknown, provider: string, now: number, oauthOnly = false): Credential | undefined {
-	const stored = record(record(body)?.[provider]);
+	const stored = asObject(asObject(body)?.[provider]);
 	if (!stored) return undefined;
 	const isOAuth = stored.type === "oauth";
 	if (oauthOnly && !isOAuth) return undefined;
 	const credential = tokenCredential(isOAuth ? stored.access : stored.type === "api_key" ? stored.key : undefined);
-	if (!credential || (isOAuth && !fresh(stored.expires, now))) return undefined;
+	if (!credential || (isOAuth && !isUnexpired(stored.expires, now))) return undefined;
 	return credential;
 }
 
-function fresh(value: unknown, now: number, optional = false): boolean {
+function isUnexpired(value: unknown, now: number, optional = false): boolean {
 	if (value === undefined) return optional;
 	return typeof value === "number" && Number.isFinite(value) && value > now;
 }
 
-function record(value: unknown): RecordValue | undefined {
+function asObject(value: unknown): RecordValue | undefined {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as RecordValue) : undefined;
 }
 
-function string(value: unknown): string | undefined {
+function asNonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 

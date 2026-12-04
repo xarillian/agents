@@ -22,8 +22,8 @@ const mountMessage = ($: Engine, surface: RenderSurface, text: string, from?: { 
   })
 
 for (const surface of SURFACES) {
-  describe(`a sent message on the ${surface}`, () => {
-    test('a quote becomes a card labelled Claude, with the comment hung under it', async ($, on) => {
+  describe(`quoted user message on ${surface}`, () => {
+    test('renders quotes as a Claude-labelled card with the reply indented beneath', async ($, on) => {
       standInForEngine(on)
       const message = await mountMessage($, surface, SENT)
       const texts = await message.findAll({ type: 'Text' })
@@ -35,7 +35,7 @@ for (const surface of SURFACES) {
       expect(texts.map(found => found.text)).toEqual(expect.arrayContaining(['↳ ', 'ew, drop it']))
     })
 
-    test('each reply line is inset two columns without moving the quote card', async ($, on) => {
+    test('indents every reply line by two columns without shifting the quote card', async ($, on) => {
       standInForEngine(on)
       const message = await mountMessage($, surface, '> hello\n\nfirst line\nsecond line')
       const boxes = await message.findAll({ type: 'Box' })
@@ -46,13 +46,13 @@ for (const surface of SURFACES) {
       expect(boxes.find(found => found.props.borderStyle === 'round')?.props.marginLeft).toBeUndefined()
     })
 
-    test('a message without quotes is drawn by the engine', async ($, on) => {
+    test('delegates plain messages without quotes to the engine', async ($, on) => {
       standInForEngine(on)
 
       expect(await (await mountMessage($, surface, 'just a thought')).drawn()).toMatchObject({ children: ['engine'] })
     })
 
-    test("another agent's message is left to the engine", async ($, on) => {
+    test('delegates messages from other agents to the engine', async ($, on) => {
       standInForEngine(on)
 
       expect(await (await mountMessage($, surface, SENT, { name: 'scout' })).drawn()).toMatchObject({

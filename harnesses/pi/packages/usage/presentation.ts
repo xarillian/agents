@@ -37,28 +37,26 @@ export const plainStyle: UsageStyle = {
 
 export function normalize(provider: Provider, body: unknown): UsageData | undefined {
 	if (provider === "openrouter") return normalizeOpenRouter(body);
-	const data = record(body);
-	return present(collectWindows(data), spendCredits(record(data?.spend)));
+	const data = asObject(body);
+	return buildUsageData(collectWindows(data), spendCredits(asObject(data?.spend)));
 }
 
-function present(windows: UsageWindow[], credits: Credits | undefined): UsageData | undefined {
+function buildUsageData(windows: UsageWindow[], credits: Credits | undefined): UsageData | undefined {
 	if (!windows.length && credits === undefined) return undefined;
 	return { ...(windows.length ? { windows } : {}), ...(credits === undefined ? {} : { credits }) };
 }
 
-/** Anthropic bills credits through `spend`; its own disclaimer calls these "usage credits". */
 function spendCredits(spend: RecordValue | undefined): Credits | undefined {
 	if (!spend) return undefined;
 	if (spend.enabled === false) return { state: "off", ...reasonFor(spend.disabled_reason) };
-	return minorUnits(record(spend.balance));
+	return minorUnits(asObject(spend.balance));
 }
 
-/** Anthropic quotes money as minor units plus the exponent that scales them, in the account's own currency. */
 function minorUnits(money: RecordValue | undefined): Credits | undefined {
 	const minor = nonnegativeNumber(money?.amount_minor);
-	const decimals = number(money?.exponent) ?? 2;
+	const decimals = asFiniteNumber(money?.exponent) ?? 2;
 	if (minor === undefined || !Number.isInteger(decimals) || decimals < 0 || decimals > 6) return undefined;
-	return { state: "balance", amount: minor / 10 ** decimals, currency: string(money?.currency) ?? "USD", decimals };
+	return { state: "balance", amount: minor / 10 ** decimals, currency: asNonEmptyString(money?.currency) ?? "USD", decimals };
 }
 
 function usd(amount: number): Credits {
@@ -66,7 +64,7 @@ function usd(amount: number): Credits {
 }
 
 function reasonFor(value: unknown): { reason?: string } {
-	const reason = string(value)?.replace(/_/g, " ");
+	const reason = asNonEmptyString(value)?.replace(/_/g, " ");
 	return reason ? { reason } : {};
 }
 
@@ -81,7 +79,7 @@ export function usageLines(snapshot: UsageSnapshot, style: UsageStyle = plainSty
 	return lines;
 }
 
-/** Each provider states its own age, since a sweep and the poll cadence land at different times. */
+/** Render each provider's age separately because full sweeps and active-model polls run independently. */
 function providerHeading(result: UsageResult, style: UsageStyle, now: number): string {
 	const title = style.provider(result.provider, `${providerIcon(result.provider)} ${result.name}`);
 	const age = freshness(result.fetchedAt, now);
@@ -197,11 +195,10 @@ function collectWindows(root: RecordValue | undefined): UsageWindow[] {
 	if (!root) return [];
 	const windows: SortableWindow[] = [];
 	for (const [key, value] of Object.entries(root)) {
-		const window = record(value);
-		const utilization = number(window?.utilization);
+		const window = asObject(value);
+		const utilization = asFiniteNumber(window?.utilization);
 		if (!window || utilization === undefined) continue;
-		// A quota window's key names how long it runs. Anything else carrying `utilization` is a
-		// different kind of object (Anthropic's `extra_usage`) or an unnamed bucket we cannot label.
+		// Only include buckets whose key encodes a window duration, ignoring objects like `extra_usage`.
 		const duration = parseWindowKey(key).seconds;
 		if (duration === undefined) continue;
 		windows.push({
@@ -251,7 +248,7 @@ function barParts(remaining: number, provider: Provider, width = BAR_WIDTH): { f
 }
 
 function normalizeOpenRouter(body: unknown): UsageData | undefined {
-	const data = record(record(body)?.data) ?? record(body);
+	const data = asObject(asObject(body)?.data) ?? asObject(body);
 	const credits = nonnegativeNumber(data?.total_credits);
 	const usage = nonnegativeNumber(data?.total_usage);
 	if (credits === undefined || usage === undefined) return undefined;
@@ -271,20 +268,20 @@ function clamp(value: number, minimum: number, maximum: number): number {
 	return Math.min(maximum, Math.max(minimum, value));
 }
 
-function record(value: unknown): RecordValue | undefined {
+function asObject(value: unknown): RecordValue | undefined {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as RecordValue) : undefined;
 }
 
-function number(value: unknown): number | undefined {
+function asFiniteNumber(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function string(value: unknown): string | undefined {
+function asNonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 function nonnegativeNumber(value: unknown): number | undefined {
-	const parsed = number(value);
+	const parsed = asFiniteNumber(value);
 	return parsed !== undefined && parsed >= 0 ? parsed : undefined;
 }
 

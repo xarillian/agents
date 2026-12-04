@@ -15,7 +15,7 @@ const COUNTDOWN_TICK_MS = 60_000
 const COOLDOWN_DRIFT_MS = 60_000
 const COOLDOWN_HEARTBEAT_MS = 300_000
 
-// In-memory cache per terminal: ui.render cannot persist atom updates across renders.
+// In-memory cache per terminal because `ui.render` cannot persist atom updates across renders.
 const reportedCooldowns = new Map<string, CooldownCache>()
 
 export const register: Register = on => {
@@ -92,7 +92,6 @@ export const register: Register = on => {
   })
 }
 
-/** Publishes quota exhaustion to Herdr via terminal labels when running inside hc. */
 async function syncHerdrCooldown($: EngineInterface, rateLimits: readonly SessionRateLimit[], now: number) {
   const terminalId = (await $.env.get('HC_TERMINAL_ID'))?.trim()
   if (!terminalId) return
@@ -113,7 +112,6 @@ async function syncHerdrCooldown($: EngineInterface, rateLimits: readonly Sessio
     const { exitCode } = await $.process.run(args)
     if (exitCode === 0) reportedCooldowns.set(terminalId, { checked, resetAt: nextReset, at: now })
   } catch {
-    // Ignore when hc is unavailable.
   }
 }
 

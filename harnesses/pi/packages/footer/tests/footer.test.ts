@@ -35,14 +35,14 @@ const state: FooterState = {
 };
 const totals = { input: 12400, output: 2100, cacheRead: 10000, cacheWrite: 2000 };
 
-test("one row: the figures on the left, the place and model right-aligned", () => {
+test("renders metrics left-aligned and location/model right-aligned on one row", () => {
 	const lines = renderFooter(state, 100, plain);
 	assert.equal(lines.length, 1);
 	assert.match(lines[0], /^▰▰▰▰▱▱▱▱▱▱ 42%  \$0\.18 +~\/\.agents · main · gpt-6-astra · high$/);
 	assert.equal(visibleWidth(lines[0]), 100);
 });
 
-test("narrowing gives up the place, then the meter, then the cache, keeping context and cost", () => {
+test("progressively drops location, meter, and cache as width narrows", () => {
 	const cached = { ...state, cacheHit: 80 };
 	assert.equal(renderFooter(cached, 30, plain)[0], "▰▰▰▰▱▱▱▱▱▱ 42%  $0.18  ◈ 80%");
 	assert.equal(renderFooter(cached, 20, plain)[0], "42%  $0.18  ◈ 80%");
@@ -50,7 +50,7 @@ test("narrowing gives up the place, then the meter, then the cache, keeping cont
 	assert.equal(renderFooter(cached, 5, plain)[0], "42%");
 });
 
-test("the location gives way before the model, and the provider before the location", () => {
+test("drops location before model and provider before location", () => {
 	const named = { ...state, provider: "openai-codex", sessionName: "terminal-token-usage" };
 	assert.match(renderFooter(named, 100, plain)[0], /~\/\.agents · main · terminal-token-usage · openai-codex\/gpt-6-astra · high$/);
 	const tight = renderFooter(named, 70, plain)[0];
@@ -59,7 +59,7 @@ test("the location gives way before the model, and the provider before the locat
 	assert.match(renderFooter(named, 46, plain)[0], /\$0\.18 +gpt-6-astra · high$/);
 });
 
-test("unknown context after compaction is not presented as an empty measured context", () => {
+test("renders unknown context percentage after compaction as ?", () => {
 	const line = renderFooter({ ...state, contextPercent: null }, 100, plain)[0];
 	assert.match(line, /^\?{10} \?  /);
 	assert.doesNotMatch(line, /0%|▱/);
@@ -96,18 +96,18 @@ test("home abbreviation respects directory boundaries and names stay on one line
 	assert.match(lines[0], /\/home\/medical · main branch · a b · gpt-6-astra/);
 });
 
-test("subscription cost and the cache reuse rate sit on the row, and token totals stay in the graph", () => {
+test("keeps subscription tag and cache reuse on the row while omitting token totals", () => {
 	const line = renderFooter({ ...state, subscription: true, cacheHit: 80 }, 120, plain)[0];
 	assert.match(line, /\$0\.18 \(sub\)  ◈ 80%/);
 	assert.doesNotMatch(line, /↑|↓|read|stored/);
 });
 
-test("a measured cache miss is visible but missing telemetry is not invented", () => {
+test("renders measured 0% cache reuse while omitting badge when telemetry is absent", () => {
 	assert.match(renderFooter({ ...state, cacheHit: 0 }, 120, plain)[0], /◈ 0%/);
 	assert.doesNotMatch(renderFooter(state, 120, plain)[0], /◈/);
 });
 
-test("the cache badge keeps its glyph quiet without treating misses as errors", () => {
+test("uses accent glyph color on cache badge even at 0% reuse", () => {
 	const styled: [string, string][] = [];
 	const theme = { fg: (color: string, value: string) => { styled.push([color, value]); return value; } };
 	renderFooter({ ...state, cacheHit: 0 }, 120, theme);
@@ -275,7 +275,7 @@ test("the graph distinguishes zero reuse, full reuse, and an empty history", () 
 	}
 });
 
-test("under the graph, the card totals the tokens spent and what the cache read and stored", () => {
+test("shows token totals beneath the cache reuse graph", () => {
 	const lines = renderCacheHistory({ history: [80], totals }, 48, false, plain);
 	assert.match(lines.at(-2)!, /↑12k in  ↓2\.1k out  10k read  2\.0k stored/);
 });

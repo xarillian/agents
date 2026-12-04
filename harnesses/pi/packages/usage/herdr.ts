@@ -84,6 +84,5 @@ function defaultRunHc(args: string[]) {
 		const child = execFile("hc", args, { timeout: 1_000 }, () => {});
 		child.unref?.();
 	} catch {
-		// Ignore when hc is unavailable.
 	}
 }

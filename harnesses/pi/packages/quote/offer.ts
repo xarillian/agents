@@ -8,10 +8,9 @@ const DISMISS_LABEL = "✕";
 type Columns = { start: number; end: number };
 
 /**
- * The line above the editor offering the current highlight. It shows only
- * while something is highlighted, and never offers the same text twice once
- * it has been quoted or dismissed. It acts on the press, since the press may
- * clear the highlight and take the offer with it before the release.
+ * Widget above the editor offering to quote the active selection. Suppresses
+ * re-offering the same text after it is quoted or dismissed, and acts on press
+ * because releasing the mouse can clear the selection and hide the widget first.
  */
 export class QuoteOffer implements Component {
 	private highlight: string | undefined;

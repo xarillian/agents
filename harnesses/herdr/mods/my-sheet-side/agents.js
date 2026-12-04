@@ -4,15 +4,14 @@ import { agents, terminals, panes, focused, spaces, hc, exec, home, readTextFile
 import { claudeResetFromUsage, cooldownFor, cooldownTooltip, mergePoolUsage } from "./cooldown.js";
 import { agentTitle, rowDisplay } from "./row.js";
 
-// "todo" is an idle agent marked as mine to pick up: below the news, above what runs on its own.
+// "todo" marks an idle agent for follow-up; sorted below blocked/done and above working/idle.
 const rank = { blocked: 5, done: 4, todo: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
 const sections = { blocked: "Needs you", done: "Done", todo: "TODO", working: "Working", idle: "Idle" };
 const tone = (t, state) => state === "todo" ? t.accent : t[state];
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
 
-// Claude Code keeps a session file per process, and writes a recap into that session's
-// transcript whenever its person comes back from being away. The latest one, or null.
+// Claude Code writes away_summary recaps into the session transcript when the user returns.
 async function latestRecap(pid) {
   const session = JSON.parse((await readTextFile(`${home()}/.claude/sessions/${pid}.json`)) ?? "null");
   if (!session?.sessionId) return null;
@@ -21,7 +20,7 @@ async function latestRecap(pid) {
   return line ? wrapped(JSON.parse(line).content.replace(/\s*\(disable recaps in \/config\)$/, ""), 48) : null;
 }
 
-// A tooltip is a plain string: it gets its line breaks here.
+// Tooltips don't wrap automatically, so insert line breaks explicitly.
 const wrapped = (text, width) => text.replace(new RegExp(`(.{1,${width}})(\\s+|$)`, "g"), "$1\n").trim();
 
 const CLAUDE_POLL_MS = 120_000;
@@ -101,8 +100,7 @@ function mark(t, status, compact = false) {
   return status === "done" ? slot.child(dot.bg(t.done)) : slot;
 }
 
-// Agent address -> helpers folded (true) or shown (false), as the person last chose. Read fresh
-// each time: several copies of this mod share the store, and none may write over another's click.
+// Map of agent address -> whether helper rows are folded; read fresh so multiple mod instances don't overwrite each other.
 function helperChoices() {
   try {
     const value = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
@@ -198,7 +196,6 @@ export class AgentList {
     });
   }
 
-  // Quota pools come from terminal labels; Claude Code's own account is asked every few minutes.
   syncUsage(list, all, now, cx) {
     if (mergePoolUsage(this.pools, all, now)) localStorage.setItem("usagePools", JSON.stringify(this.pools));
     if (!this.persist || window()?.visible === false || this.pollingClaude) return;
@@ -223,20 +220,17 @@ export class AgentList {
     });
   }
 
-  // The mark stays on the terminal; it only counts while the agent sits idle.
   isTodo(a) {
     return a.status === "idle" && this.todo.has(a.address);
   }
 
-  // A TODO's recap is read when it shows up here, and forgotten when it leaves.
   remember(list, all, cx) {
     const todos = new Set(list.filter(a => this.isTodo(a)).map(a => a.address));
     for (const address of [...this.recaps.keys()]) if (!todos.has(address)) this.recaps.delete(address);
     for (const a of list) if (todos.has(a.address) && !this.recaps.has(a.address)) this.recall(a, all, cx);
   }
 
-  // Only Claude Code on this computer has a recap to read. Hovering the row asks again,
-  // since a recap can be written while the TODO waits.
+  // Only local Claude Code sessions write away recaps; re-check on hover since one may arrive while idle.
   recall(a, all, cx) {
     this.recaps.set(a.address, this.recaps.get(a.address) ?? null);
     const pid = all.find(k => k.address === a.address)?.foreground?.pid;
@@ -249,14 +243,12 @@ export class AgentList {
     });
   }
 
-  // An agent whose active quota pool is exhausted; hovering tells when it resets.
   cooldown(t, a, resetAt, recap = null) {
     return h_flex().id(`cooldown-${a.address}`).w(14).h(18).flex_none().items_center().justify_center()
       .text_color(t.blocked).tooltip(cooldownTooltip(resetAt, this.now, recap))
       .child(svg("mods/my-sheet-side/cooldown.svg").size(12));
   }
 
-  // A TODO's mark. With a recap to read it takes the accent, and hovering it tells the recap.
   bookmark(t, a) {
     const recap = this.recaps.get(a.address);
     const mark = h_flex().id(`todo-mark-${a.address}`).w(14).flex_none().justify_center()
@@ -265,8 +257,6 @@ export class AgentList {
     return recap ? mark.tooltip(recap) : mark;
   }
 
-  // The status mark, where an exhausted quota or a TODO says more than the status.
-  // singleSlot: the rail fits one mark, so a TODO out of quota shows the hourglass with the recap.
   statusMark(t, a, status, compact = false, singleSlot = false) {
     const resetAt = cooldownFor(a, this.terminalsByAddress.get(a.address), this.pools, this.now);
     const todo = this.isTodo(a);
@@ -474,7 +464,6 @@ export class AgentList {
       return [header, ...(open ? members.flatMap(({ agent: a }) => {
         const kids = helpers.get(a.address);
         const forced = kids.some(k => k.status === "blocked");
-        // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced, all),
           ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];

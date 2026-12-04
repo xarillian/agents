@@ -5,7 +5,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 const MEMORY = join(homedir(), ".agents", "memory", "memory.mjs");
 
-/** Pi has no hooks to configure, so this does for Pi what the SessionStart and Stop hooks do for the other harnesses. */
+/** Pi has no shell hooks, so this extension feeds session start/end events to `memory.mjs`. */
 export default function (pi: ExtensionAPI) {
 	let context = Promise.resolve("");
 
@@ -14,17 +14,17 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("before_agent_start", async (event) => {
-		const told = await context;
-		if (told) event.systemPromptOptions.sections.memory = told;
+		const contextText = await context;
+		if (contextText) event.systemPromptOptions.sections.memory = contextText;
 	});
 
 	pi.on("agent_end", (_event, ctx) => {
-		const kept = ctx.sessionManager.getSessionFile() !== undefined;
-		if (kept) void memory("ingest", ctx);
+		const hasSessionFile = ctx.sessionManager.getSessionFile() !== undefined;
+		if (hasSessionFile) void memory("ingest", ctx);
 	});
 }
 
-/** Resolves what the command printed, or nothing when it failed: memory is never worth breaking a session over. */
+/** Resolve hook stdout, or return an empty string on error so memory never blocks a session. */
 function memory(command: "context" | "ingest", ctx: ExtensionContext): Promise<string> {
 	const session = {
 		session_id: ctx.sessionManager.getSessionId(),

@@ -36,7 +36,7 @@ function storeFor(active: Provider | undefined, clock: { value: number }, fetche
 	});
 }
 
-test("one sweep feeds every reader, so the screen and the bar cannot disagree", async () => {
+test("stores all provider results from refreshAll in consistent order", async () => {
 	const clock = { value: AFTERNOON };
 	const upstream = providers();
 	const store = storeFor("claude", clock, upstream.fetcher);
@@ -46,13 +46,12 @@ test("one sweep feeds every reader, so the screen and the bar cannot disagree", 
 	assert.deepEqual(
 		snapshot.results.map((result) => result.provider),
 		["claude", "openrouter"],
-		"the screen reads every provider in a settled order",
 	);
-	assert.equal(store.result("claude")?.windows?.[0]?.remaining, 60, "the bar reads the very same result");
+	assert.equal(store.result("claude")?.windows?.[0]?.remaining, 60);
 	assert.deepEqual(store.snapshot(), snapshot);
 });
 
-test("a poll refreshes only the provider you are talking to, leaving the rest as the sweep left them", async () => {
+test("polls only the active provider while keeping other providers cached", async () => {
 	const clock = { value: AFTERNOON };
 	const upstream = providers();
 	const store = storeFor("claude", clock, upstream.fetcher);
@@ -65,13 +64,13 @@ test("a poll refreshes only the provider you are talking to, leaving the rest as
 	store.start();
 	await new Promise((resolve) => setImmediate(resolve));
 
-	assert.deepEqual(upstream.requested, [endpoints.claude], "only the active provider costs a request");
-	assert.equal(store.result("claude")?.fetchedAt, AFTERNOON + 60_000, "the active provider moves on");
-	assert.equal(store.result("openrouter")?.fetchedAt, AFTERNOON, "the others keep the age they were fetched at");
+	assert.deepEqual(upstream.requested, [endpoints.claude]);
+	assert.equal(store.result("claude")?.fetchedAt, AFTERNOON + 60_000);
+	assert.equal(store.result("openrouter")?.fetchedAt, AFTERNOON);
 	store.stop();
 });
 
-test("keeps the newer result when a sweep and a poll land out of order", async () => {
+test("ignores out-of-order results older than the cached fetchedAt", async () => {
 	const clock = { value: AFTERNOON };
 	const upstream = providers();
 	const store = storeFor("claude", clock, upstream.fetcher);
@@ -84,11 +83,11 @@ test("keeps the newer result when a sweep and a poll land out of order", async (
 	upstream.remaining.claude = 40;
 	await store.refreshAll();
 
-	assert.equal(store.result("claude")?.windows?.[0]?.remaining, 45, "the late arrival does not overwrite fresher numbers");
+	assert.equal(store.result("claude")?.windows?.[0]?.remaining, 45);
 	assert.equal(store.result("claude")?.fetchedAt, AFTERNOON + 60_000);
 });
 
-test("tells subscribers when a result changes, and stops once they let go", async () => {
+test("notifies subscribers once per sweep and stops after unsubscribe", async () => {
 	const clock = { value: AFTERNOON };
 	const upstream = providers();
 	const store = storeFor("claude", clock, upstream.fetcher);
@@ -97,20 +96,20 @@ test("tells subscribers when a result changes, and stops once they let go", asyn
 	const unsubscribe = store.subscribe(() => announcements++);
 
 	await store.refreshAll();
-	assert.equal(announcements, 1, "a sweep announces once, not once per provider");
+	assert.equal(announcements, 1);
 
 	unsubscribe();
 	clock.value = AFTERNOON + 60_000;
 	await store.refreshAll();
-	assert.equal(announcements, 1, "an unsubscribed reader hears nothing further");
+	assert.equal(announcements, 1);
 });
 
-test("says nothing about a provider it has never reached", async () => {
+test("returns empty results for providers not yet fetched", async () => {
 	const clock = { value: AFTERNOON };
 	const upstream = providers();
 	const store = storeFor(undefined, clock, upstream.fetcher);
 
 	assert.deepEqual(store.snapshot().results, []);
 	assert.equal(store.result("claude"), undefined);
-	assert.deepEqual(upstream.requested, [], "an idle store asks nobody anything");
+	assert.deepEqual(upstream.requested, []);
 });

@@ -1,9 +1,9 @@
 import type { AutocompleteProvider, AutocompleteSuggestions } from "@earendil-works/pi-tui";
 
-/** A bare `/name` with nothing typed after it, which is the only completion round that offers command names. */
+/** Match a bare `/name` prefix (no trailing space/slash), which is when command completions appear. */
 const COMMAND_NAME_PREFIX = /^\/[^\s/]*$/;
 
-/** Pi keeps its built-in commands whatever an extension registers, so a command a package supersedes can only be taken off the slash menu. */
+/** Filter built-in commands out of slash completion when an extension supersedes them. */
 export function hideCommand(current: AutocompleteProvider, name: string): AutocompleteProvider {
 	return {
 		triggerCharacters: current.triggerCharacters,

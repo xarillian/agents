@@ -3,7 +3,7 @@ import type { Run, Table } from './runs.js'
 
 export const CARD_WIDTH = 48
 
-/** A framed card the footer raises over the prompt; the fill keeps the prompt's text from showing through. */
+/** Solid-filled card overlay so prompt text underneath doesn't bleed through. */
 export function card(table: Table, title: readonly Run[], rows: readonly Run[][]) {
   const { Box } = table
 
