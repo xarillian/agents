@@ -34,13 +34,34 @@ CREATE TABLE IF NOT EXISTS watermarks (
   source TEXT PRIMARY KEY,
   offset INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS reads (
-  event_id INTEGER NOT NULL REFERENCES events(id),
-  session_id TEXT NOT NULL,
-  at TEXT NOT NULL,
-  PRIMARY KEY (event_id, session_id)
+CREATE TABLE IF NOT EXISTS facts (
+  id INTEGER PRIMARY KEY,
+  project TEXT NOT NULL,
+  fact TEXT NOT NULL,
+  written_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+CREATE TABLE IF NOT EXISTS fact_sources (
+  fact_id INTEGER NOT NULL REFERENCES facts(id) ON DELETE CASCADE,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  PRIMARY KEY (fact_id, event_id)
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
+  fact, content='facts', content_rowid='id', tokenize='porter unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS facts_fts_insert AFTER INSERT ON facts BEGIN
+  INSERT INTO facts_fts (rowid, fact) VALUES (new.id, new.fact);
+END;
+CREATE TRIGGER IF NOT EXISTS facts_fts_delete AFTER DELETE ON facts BEGIN
+  INSERT INTO facts_fts (facts_fts, rowid, fact) VALUES ('delete', old.id, old.fact);
+END;
+CREATE TRIGGER IF NOT EXISTS facts_fts_update AFTER UPDATE ON facts BEGIN
+  INSERT INTO facts_fts (facts_fts, rowid, fact) VALUES ('delete', old.id, old.fact);
+  INSERT INTO facts_fts (rowid, fact) VALUES (new.id, new.fact);
+END;
 `;
+
+/** Where a fact applies to every project rather than one. */
+export const EVERYWHERE = "everywhere";
 
 export function openLog(path) {
   mkdirSync(dirname(path), { recursive: true });
@@ -51,8 +72,12 @@ export function openLog(path) {
   return log;
 }
 
-export function openLogReadOnly(path) {
-  return new DatabaseSync(path, { readOnly: true });
+/** A fact as it stands in the log, with the events it cites, or null when there is none. */
+export function factOf(log, id) {
+  const fact = log.prepare("SELECT id, project, fact FROM facts WHERE id = ?").get(id);
+  if (!fact) return null;
+  const sources = log.prepare("SELECT event_id FROM fact_sources WHERE fact_id = ? ORDER BY event_id").all(id);
+  return { ...fact, sources: sources.map(({ event_id }) => event_id) };
 }
 
 export function transaction(log, work) {

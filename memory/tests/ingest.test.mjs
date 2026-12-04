@@ -6,7 +6,6 @@ import { antigravity } from "../harnesses/antigravity.mjs";
 import { claude } from "../harnesses/claude.mjs";
 import { pi } from "../harnesses/pi.mjs";
 import { ingest } from "../ingest.mjs";
-import { search } from "../recall.mjs";
 import { at, claudeSaid, contents, emptyLog, fakeToken, jsonl, jsonlText, scratch } from "./support.mjs";
 
 const claudeTurn = [
@@ -62,7 +61,7 @@ test("a secret a tool printed is masked before it is logged, so no search can fi
   ingest(log, claude, { sessionId: "s1", transcript, cwd: scratch() });
 
   assert.deepEqual(contents(log, "s1").map((event) => event.content), ["GITHUB_TOKEN=[masked: github-pat]\nPORT=8443"]);
-  assert.deepEqual(search(log, { query: `"${token}"`, project: null, limit: 10 }), []);
+  assert.deepEqual(log.prepare("SELECT rowid FROM events_fts WHERE events_fts MATCH ?").all(`"${token}"`), []);
 });
 
 test("ingesting a transcript that has grown adds only what is new", () => {

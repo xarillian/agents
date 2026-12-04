@@ -27,7 +27,7 @@ if ! command -v agy >/dev/null; then
 fi
 
 ## == Redis ==
-# Holds the facts `memory remember` stores. Nothing can rebuild them, so
+# Holds the facts `memory pin` puts before each session. Nothing can rebuild them, so
 # Redis is told to keep every write on disk rather than its periodic snapshot.
 persist_redis_writes() {
     local attempt
