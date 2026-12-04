@@ -18,12 +18,17 @@ cd ~/.agents
 
 `~/.agents` is king. `~/.pi`, `~/.claude`, `~/.gemini` and `~/.config/herdr-app` hold links and generated output; when they disagree with this repo, they are wrong.
 
+## Memory
+
+Every session's events are appended to a SQLite log at `insights/memory.db`, which Git ignores, and `bin/memory` searches it. `betterleaks` masks secrets before an event is logged, and nothing is logged without it. Each machine keeps its own log. Facts stored with `memory remember` live in the local Redis and are shown to each session as it starts; without Redis, sessions start with the log alone.
+
 ## Repo Map
 
 ```text
 bin/          Tools to run by hand
 commands/     Slash commands shared by every harness
 hooks/        Scripts that harness hooks run
+memory/       The log of past sessions and the facts drawn from it; `bin/memory` runs it
 skills/       Skills shared by every harness
 harnesses/    What belongs to one harness:
   antigravity/  config/ (mirrors ~/.gemini/config) and footer/ (CLI statusline)

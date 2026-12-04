@@ -69,6 +69,33 @@
             "type": "command",
             "command": "\"$HOME/.agents/hooks/herdr-context.sh\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/memory/memory.mjs\" context --harness claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/memory/memory.mjs\" ingest --harness claude",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.agents/memory/memory.mjs\" ingest --harness claude",
+            "timeout": 30
           }
         ]
       }

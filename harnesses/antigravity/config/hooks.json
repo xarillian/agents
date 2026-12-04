@@ -31,6 +31,29 @@
       }
     ]
   },
+  "memory": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.agents/memory/memory.mjs\" context --harness antigravity",
+        "timeout": 10
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.agents/memory/memory.mjs\" ingest --harness antigravity",
+        "timeout": 30
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.agents/memory/memory.mjs\" ingest --harness antigravity",
+        "timeout": 30
+      }
+    ]
+  },
   "herdr-title": {
     "SessionStart": [
       {
