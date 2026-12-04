@@ -5,10 +5,11 @@ import { claudeResetFromUsage, cooldownFor, cooldownTooltip, mergePoolUsage } fr
 import { agentTitle, rowDisplay } from "./row.js";
 
 // "todo" marks an idle agent for follow-up; sorted below blocked/done and above working/idle.
-const rank = { blocked: 5, done: 4, todo: 3, working: 2, idle: 1 };
+// "scheduled" marks an idle agent that wakes itself (a loop, a cron); it rests just above idle.
+const rank = { blocked: 6, done: 5, todo: 4, working: 3, scheduled: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
-const sections = { blocked: "Needs you", done: "Done", todo: "TODO", working: "Working", idle: "Idle" };
-const tone = (t, state) => state === "todo" ? t.accent : t[state];
+const sections = { blocked: "Needs you", done: "Done", todo: "TODO", working: "Working", scheduled: "Scheduled", idle: "Idle" };
+const tone = (t, state) => state === "todo" ? t.accent : state === "scheduled" ? t.muted : t[state];
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
 
 // Claude Code writes away_summary recaps into the session transcript when the user returns.
@@ -224,6 +225,10 @@ export class AgentList {
     return a.status === "idle" && this.todo.has(a.address);
   }
 
+  isScheduled(a) {
+    return a.status === "idle" && this.scheduled.has(a.address) && !this.todo.has(a.address);
+  }
+
   remember(list, all, cx) {
     const todos = new Set(list.filter(a => this.isTodo(a)).map(a => a.address));
     for (const address of [...this.recaps.keys()]) if (!todos.has(address)) this.recaps.delete(address);
@@ -257,12 +262,18 @@ export class AgentList {
     return recap ? mark.tooltip(recap) : mark;
   }
 
+  clock(t, a) {
+    return h_flex().id(`scheduled-mark-${a.address}`).w(14).flex_none().justify_center()
+      .text_color(t.dim).child(svg("mods/workspace-chrome/clock.svg").size(12));
+  }
+
   statusMark(t, a, status, compact = false, singleSlot = false) {
     const resetAt = cooldownFor(a, this.terminalsByAddress.get(a.address), this.pools, this.now);
     const todo = this.isTodo(a);
     if (resetAt && todo && !singleSlot) return h_flex().flex_none().items_center().gap(4).child(this.bookmark(t, a)).child(this.cooldown(t, a, resetAt));
     if (resetAt) return this.cooldown(t, a, resetAt, todo ? this.recaps.get(a.address) : null);
-    return todo ? this.bookmark(t, a) : mark(t, status, compact);
+    if (todo) return this.bookmark(t, a);
+    return this.isScheduled(a) ? this.clock(t, a) : mark(t, status, compact);
   }
 
   hoverButton(t, id, glyph, tip, act) {
@@ -327,12 +338,19 @@ export class AgentList {
     const { name, subtitle } = rowDisplay(a, title, { showSpace: byPriority || a.pinned });
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     const marked = this.todo.has(a.address);
+    const looped = this.scheduled.has(a.address);
     const pin = this.hoverButton(t, `pin-${a.address}`, a.pinned ? "pin-off" : "pin", a.pinned ? "Unpin" : "Pin to the top",
       cx => this.togglePin(a, cx));
     const todo = this.hoverButton(t, `todo-${a.address}`, marked ? "circle-check" : "square", marked ? "Clear TODO" : "Mark as TODO",
       cx => {
         hc(["label", a.address, marked ? "todo=" : "todo=1"]);
         // The row moves away from under the pointer, and no hover-out comes.
+        this.hovered = null;
+        cx.notify();
+      });
+    const schedule = this.hoverButton(t, `schedule-${a.address}`, "clock", looped ? "Clear scheduled" : "Mark as scheduled",
+      cx => {
+        hc(["label", a.address, looped ? "scheduled=" : "scheduled=1"]);
         this.hovered = null;
         cx.notify();
       });
@@ -358,7 +376,7 @@ export class AgentList {
           .on_click(toggle).tooltip(folded ? "Show helpers" : "Hide helpers"))
         .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
         .when(folded, btn => btn.child(String(members.length)))))
-      .when(this.hovered === a.address, el => el.child(todo).child(pin))
+      .when(this.hovered === a.address, el => el.child(todo).child(schedule).child(pin))
       .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
       .child(this.statusMark(t, a, a.status, byPriority && !a.pinned));
   }
@@ -383,6 +401,7 @@ export class AgentList {
     const now = Date.now();
     this.now = now;
     this.todo = new Set(all.filter(k => k.labels?.todo).map(k => k.address));
+    this.scheduled = new Set(all.filter(k => k.labels?.scheduled).map(k => k.address));
     this.terminalsByAddress = new Map(all.map(k => [k.address, k]));
     if (this.persist) this.restorePins(all);
     const list = agents().map(agent => {
@@ -411,7 +430,7 @@ export class AgentList {
     };
     const helpers = new Map(list.map(a => [a.address, tree(a.address)]));
     const nested = new Set([...helpers.values()].flatMap(ks => ks.map(k => k.terminal.address)));
-    const status = a => [this.isTodo(a) ? "todo" : a.status, ...helpers.get(a.address).map(k => k.status === "done" ? "idle" : k.status)]
+    const status = a => [this.isTodo(a) ? "todo" : this.isScheduled(a) ? "scheduled" : a.status, ...helpers.get(a.address).map(k => k.status === "done" ? "idle" : k.status)]
       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
     this.track(list, now);
     this.syncUsage(list, all, now, cx);
