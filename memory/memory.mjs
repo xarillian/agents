@@ -76,7 +76,7 @@ try {
 
 function searchLog(query) {
   if (!query) throw new Error("give the words to search for");
-  const { log, session } = currentLog();
+  const { log } = currentLog();
   const project = options.everywhere ? null : here();
   const { facts, events } = matchesFor(log, { query, project, limit: Number(options.limit) });
   if (facts.length + events.length === 0) {
@@ -88,7 +88,6 @@ function searchLog(query) {
     console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}${replaced}\n    ${flat(fact.snippet)}`);
   }
   for (const event of events) console.log(`${heading(event)}\n    ${flat(event.snippet)}`);
-  lookedUp(log, session, facts.map(({ id }) => id));
 }
 
 /** FTS5 reads a bare hyphen, dot or slash as query syntax, and its complaint does not say so. */
@@ -187,7 +186,7 @@ function listShown() {
   }
 }
 
-/** Looking a fact up is what makes it hot, so each look-up is counted and the cache recounted. */
+/** A fact that is read, not one that merely turns up in a search, is one in use, and what's in use is what's shown. */
 function lookedUp(log, session, factIds) {
   if (!session || factIds.length === 0) return;
   recordAccess(log, factIds, session.sessionId, new Date().toISOString());
