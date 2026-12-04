@@ -25,7 +25,7 @@ description: >-
 
 **Current Keyboard:** Keychron Q1 HE Aluminum 75%
 
-`~/dev/dots` owns configuration. Inspect that repository before
+`~/.dotfiles` owns configuration. Inspect that repository before
 changing a live configuration file.
 
 `~/.agents` owns agentic workflow configuration.
