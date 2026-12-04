@@ -29,11 +29,22 @@ function sources(transcript, sessionId) {
  * and Code Mode `isVirtual` tool entries (whose code and output already appear on the enclosing script call).
  */
 function events(record) {
+  if (record.type === "attachment") return queuedPrompt(record);
   if (record.type !== "user" && record.type !== "assistant") return [];
   if (record.isCompactSummary || record.isVirtual) return [];
   const { role, content } = record.message ?? {};
   const blocks = typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
   return blocks.flatMap((block) => eventOf(block, role)).map((event) => ({ ...event, at: record.timestamp }));
+}
+
+/**
+ * A message the user types while the agent is mid-turn is saved as a `queued_command` attachment, not a user record.
+ * Queued commands from peers, subagent hand-backs and task notifications aren't the user.
+ */
+function queuedPrompt(record) {
+  const { type, origin, prompt } = record.attachment ?? {};
+  if (type !== "queued_command" || origin?.kind !== "human") return [];
+  return textEvent("user", textOf(prompt)).map((event) => ({ ...event, at: record.timestamp }));
 }
 
 function eventOf(block, role) {
