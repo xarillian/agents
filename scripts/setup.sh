@@ -56,4 +56,12 @@ if ! command -v betterleaks >/dev/null; then
     fi
 fi
 
+# memory search matches by meaning through chorus-llm; without it, search falls back to keyword matches.
+if command -v brew >/dev/null; then
+    for tool in scons cmake; do
+        command -v "$tool" >/dev/null || brew install "$tool"
+    done
+fi
+"$REPO/memory/embed/build.sh" || echo "memory/embed/build.sh failed; memory search matches keywords only" >&2
+
 "$REPO/scripts/update.sh" --profile "$PROFILE"

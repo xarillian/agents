@@ -1,18 +1,15 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { hotIn, pinnedIn, RedisUnavailable, scopeTitle } from "./cache.mjs";
 import { EVERYWHERE } from "./log.mjs";
 
 /** Cap pins per scope so a stale or wrong fact does not bloat every session's prompt. */
 export const PINNED_PER_SCOPE = 5;
 
-const MEMORY = "~/.agents/bin/memory";
+const INSTRUCTIONS = readFileSync(join(import.meta.dirname, "MEMORY_INSTRUCTIONS.md"), "utf8").trim();
 
 function instructions(project) {
-  return `Past sessions on this machine are kept in a SQLite log, which holds what earlier sessions saw and settled. This project is ${project}.
-- \`${MEMORY} search "<words>"\` shows snippets around matching facts and events (FTS5 syntax; quote words with punctuation). \`read <event id> [--around n]\` reads an event and its neighbours, and \`read <fact id> --fact\` reads a fact. Read a window instead of a full session.
-- \`list\` shows recent sessions with titles and opening prompts, \`candidates\` surfaces frequently read events with no fact yet, and \`describe\` shows the schema and stats.
-- \`${MEMORY} record "<fact>" --from <event ids> [--everywhere] [--supersedes <fact id>] [--pin]\` stores a durable fact citing its source events. \`facts\` is append-only; supersede outdated facts instead of editing or deleting them.
-- \`query "<sql>"\` runs one SQL statement; writes are limited to inserting \`facts\`/\`fact_sources\` or setting \`facts.superseded_by\`.
-- Frequently read facts are injected at session start. \`memory pin <fact id>\` pins a fact regardless of access count, \`forget <fact id>\` unpins it, and \`pinned\` lists active facts.`;
+  return INSTRUCTIONS.replaceAll("{{project}}", project);
 }
 
 export function sessionContext({ redis, project }) {

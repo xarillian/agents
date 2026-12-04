@@ -1,0 +1,6 @@
+Past sessions on this machine are kept in a SQLite log, which holds what earlier sessions saw and settled. This project is {{project}}.
+- `~/.agents/bin/memory search "<words>"` shows snippets of facts and events that match the words by keyword or by meaning; `--meaning` drops keyword matches when the words you remember differ from the log's, and `--fts` takes FTS5 syntax. `read <event id> [--around n]` reads an event and its neighbours, and `read <fact id> --fact` reads a fact. Read a window instead of a full session.
+- `list` shows recent sessions with titles and opening prompts, `candidates` surfaces frequently read events with no fact yet, and `describe` shows the schema and stats.
+- `~/.agents/bin/memory record "<fact>" --from <event ids> [--everywhere] [--supersedes <fact id>] [--pin]` stores a durable fact citing its source events. `facts` is append-only; supersede outdated facts instead of editing or deleting them.
+- `query "<sql>"` runs one SQL statement; writes are limited to inserting `facts`/`fact_sources` or setting `facts.superseded_by`.
+- Frequently read facts are injected at session start. `memory pin <fact id>` pins a fact regardless of access count, `forget <fact id>` unpins it, and `pinned` lists active facts.

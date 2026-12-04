@@ -73,6 +73,19 @@ CREATE TABLE IF NOT EXISTS event_reads (
   at TEXT NOT NULL,
   PRIMARY KEY (event_id, session_id)
 );
+CREATE TABLE IF NOT EXISTS event_vectors (
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  chunk INTEGER NOT NULL,
+  model TEXT NOT NULL,
+  vector BLOB NOT NULL,
+  PRIMARY KEY (event_id, chunk, model)
+);
+CREATE TABLE IF NOT EXISTS fact_vectors (
+  fact_id INTEGER NOT NULL REFERENCES facts(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,
+  vector BLOB NOT NULL,
+  PRIMARY KEY (fact_id, model)
+);
 CREATE TABLE IF NOT EXISTS fact_changes (
   fact_id INTEGER NOT NULL,
   project TEXT NOT NULL

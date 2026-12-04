@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { forget, pin, RedisUnavailable, redisAt, scopeTitle } from "./cache.mjs";
 import { hotLine, pinnedLine, sessionContext, shownByScope } from "./context.mjs";
+import { chorusEmbedder, EmbedderUnavailable, embedNewText } from "./embeddings.mjs";
 import { currentSession, harnesses } from "./harnesses/index.mjs";
 import { ingest, startSession } from "./ingest.mjs";
 import { EVERYWHERE, factOf, openLog, recordFact } from "./log.mjs";
@@ -20,6 +21,7 @@ import {
   recordAccess,
   recordEventRead,
   search,
+  searchWords,
   supersedes,
 } from "./recall.mjs";
 import { HOT_DAYS, syncCache } from "./sync.mjs";
@@ -36,7 +38,7 @@ const CANDIDATE_CHARS = 140;
 
 const USAGE = `memory: session log and facts
 
-  memory search "<words>" [--everywhere] [--limit <n>]
+  memory search "<words>" [--fts | --meaning] [--everywhere] [--limit <n>]
   memory read <event id> [--around <n>]
   memory read <fact id> --fact
   memory list [--everywhere] [--since <date>] [--limit <n>]
@@ -48,7 +50,8 @@ const USAGE = `memory: session log and facts
   memory forget <fact id> [--everywhere]
   memory pinned
 
-Search uses SQLite FTS5 syntax: words, "quoted phrases", AND, OR, NOT, prefix*.
+Search matches plain words by keyword and by meaning. --meaning drops the keyword matches, for when a question shares no words
+with what it is looking for; --fts takes SQLite FTS5 syntax instead: "quoted phrases", AND, OR, NOT, prefix*.
 Search, list, candidates, and pinned scope to the current project unless --everywhere is passed.
 Facts are append-only: record new facts with citations and supersede outdated ones with --supersedes or facts.superseded_by.
 Query runs one SQL statement; writes are limited to inserting facts/fact_sources or setting facts.superseded_by.
@@ -73,6 +76,8 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     everywhere: { type: "boolean", default: false },
+    fts: { type: "boolean", default: false },
+    meaning: { type: "boolean", default: false },
     limit: { type: "string", default: "10" },
     since: { type: "string" },
     around: { type: "string", default: "0" },
@@ -102,7 +107,8 @@ function searchLog(query) {
   if (!query) throw new Error("give the words to search for");
   const { log } = currentLog();
   const project = options.everywhere ? null : currentProject();
-  const { facts, events } = searchWithFtsHint(log, { query, project, limit: Number(options.limit) });
+  const criteria = { project, limit: Number(options.limit) };
+  const { facts, events } = options.fts ? searchWithFtsHint(log, { ...criteria, query }) : searchByMeaning(log, { ...criteria, words: query });
   if (facts.length + events.length === 0) {
     console.log(project ? `No matches in ${basename(project)}. Add --everywhere to search every project.` : "No matches.");
     return;
@@ -112,6 +118,19 @@ function searchLog(query) {
     console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}${replaced}\n    ${singleLine(fact.snippet)}`);
   }
   for (const event of events) console.log(`${heading(event)}\n    ${singleLine(event.snippet)}`);
+}
+
+/** Embed what was logged since the last search first, so the newest events can match by meaning too. */
+function searchByMeaning(log, criteria) {
+  const embedder = chorusEmbedder();
+  try {
+    embedNewText(log, embedder);
+    return searchWords(log, { ...criteria, embedder, byKeyword: !options.meaning });
+  } catch (error) {
+    if (!(error instanceof EmbedderUnavailable) || options.meaning) throw error;
+    console.log(`[keyword matches only: ${error.message}]`);
+    return searchWords(log, { ...criteria, embedder: null });
+  }
 }
 
 /** FTS5 treats a bare hyphen, dot, or slash as query syntax, and its error message doesn't clarify that. */
@@ -228,6 +247,7 @@ function describeLog() {
   const { tables, kinds, projects, facts } = describe(currentLog().log);
   console.log(tables.join(";\n\n") + ";");
   console.log("\nevents_fts and facts_fts are FTS5 indexes over events.content and facts.fact: WHERE events_fts MATCH '<query>', joined ON events.id = events_fts.rowid.");
+  console.log("event_vectors and fact_vectors hold unit-length float32 embeddings of user, assistant and thinking events (in 2,000-character chunks) and of facts.");
   console.log(`\nEvents by kind: ${kinds.map(({ kind, events }) => `${kind} ${events}`).join(", ") || "none yet"}`);
   for (const { project, harness, sessions, first, last } of projects) {
     console.log(`${project} (${harness}): ${sessions} sessions, ${formatDate(first)} to ${formatDate(last)}`);

@@ -1,16 +1,90 @@
+import { CHUNK_CHARS, nearest } from "./embeddings.mjs";
 import { EVERYWHERE, sourcesOf } from "./log.mjs";
 
 const SNIPPET_TOKENS = 16;
+const EXCERPT_CHARS = 160;
+/** Each ranking contributes this many candidates before fusion. */
+const CANDIDATES = 50;
+/** The usual reciprocal-rank-fusion constant; it damps how much a single first place counts. */
+const FUSION_K = 60;
+
+/**
+ * Search plain words by keyword and, given an embedder, by meaning, fusing the two rankings.
+ * Any word may match, so a question phrased differently from the log still finds keyword hits.
+ * Incidental keyword hits can bury meaning matches, so byKeyword: false ranks by meaning alone.
+ * Facts and events share one ranking, so a fact shows only when it matches as well as the events do.
+ */
+export function searchWords(log, { words, project, limit, embedder, byKeyword = true }) {
+  const keyword = byKeyword ? search(log, { query: anyWordOf(words), project, limit: CANDIDATES }) : { facts: [], events: [] };
+  const meaning = embedder
+    ? nearest(log, embedder.queries([words])[0], { model: embedder.name, project, limit: CANDIDATES })
+    : { facts: [], events: [] };
+  const matches = fused([oneRanking(keyword, (a, b) => a.score - b.score), oneRanking(meaning, (a, b) => b.score - a.score)], limit);
+  return {
+    facts: matches.filter(({ type }) => type === "fact").map((match) => match.snippet ? match : factExcerpt(log, match)),
+    events: matches.filter(({ type }) => type === "event").map((match) => match.snippet ? match : eventExcerpt(log, match)),
+  };
+}
+
+/** Words like "the" and "how" match nearly every event, so they only count when nothing else is left. */
+export function anyWordOf(text) {
+  const words = text.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  if (words.length === 0) throw new Error("give at least one word to search for");
+  const telling = words.filter((word) => !COMMON_WORDS.has(word.toLowerCase()));
+  return (telling.length > 0 ? telling : words).map((word) => `"${word}"`).join(" OR ");
+}
+
+const COMMON_WORDS = new Set(`a about after again all also am an and any are as at be because been before being but by can
+could did do does doing done for from get got had has have he her here him his how i if in into is it its just me my no not
+now of on once only or our out over she should so some such than that the their them then there these they this those to
+too under until up us very was we were what when where which while who whom why will with would you your`.split(/\s+/));
+
+function oneRanking({ facts, events }, order) {
+  return [...facts.map((match) => ({ ...match, type: "fact" })), ...events.map((match) => ({ ...match, type: "event" }))].sort(order);
+}
+
+function fused(rankings, limit) {
+  const byKey = new Map();
+  for (const ranking of rankings) {
+    ranking.forEach((match, rank) => {
+      const key = `${match.type} ${match.id}`;
+      const seen = byKey.get(key);
+      byKey.set(key, { ...match, ...seen, fusion: (seen?.fusion ?? 0) + 1 / (FUSION_K + rank + 1) });
+    });
+  }
+  return [...byKey.values()].sort((a, b) => b.fusion - a.fusion).slice(0, limit);
+}
+
+function eventExcerpt(log, { id, chunk }) {
+  const event = log.prepare(`
+    SELECT e.id, e.session_id, e.seq, e.at, e.kind, e.tool, s.project, e.content
+    FROM events e JOIN sessions s ON s.id = e.session_id WHERE e.id = ?`).get(id);
+  const { content, ...match } = event;
+  return { ...match, snippet: excerpt(content, chunk) };
+}
+
+function factExcerpt(log, { id }) {
+  const fact = log.prepare("SELECT id, project, superseded_by, fact FROM facts WHERE id = ?").get(id);
+  const { fact: text, ...match } = fact;
+  return { ...match, snippet: excerpt(text, 0) };
+}
+
+/** Vector matches have no matched terms to highlight, so show the start of the chunk that matched. */
+function excerpt(text, chunk) {
+  const start = chunk * CHUNK_CHARS;
+  const body = text.slice(start, start + EXCERPT_CHARS);
+  return `${start > 0 ? "… " : ""}${body}${text.length > start + EXCERPT_CHARS ? " …" : ""}`;
+}
 
 export function search(log, { query, project, limit }) {
   const facts = log.prepare(`
-    SELECT f.id, f.project, f.superseded_by, snippet(facts_fts, 0, '[', ']', ' … ', ${SNIPPET_TOKENS}) AS snippet
+    SELECT f.id, f.project, f.superseded_by, snippet(facts_fts, 0, '[', ']', ' … ', ${SNIPPET_TOKENS}) AS snippet, rank AS score
     FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid
     WHERE facts_fts MATCH ? AND (? IS NULL OR f.project IN (?, '${EVERYWHERE}'))
     ORDER BY rank LIMIT ?`).all(query, project, project, limit);
   const events = log.prepare(`
     SELECT e.id, e.session_id, e.seq, e.at, e.kind, e.tool, s.project,
-           snippet(events_fts, 0, '[', ']', ' … ', ${SNIPPET_TOKENS}) AS snippet
+           snippet(events_fts, 0, '[', ']', ' … ', ${SNIPPET_TOKENS}) AS snippet, rank AS score
     FROM events_fts
     JOIN events e ON e.id = events_fts.rowid
     JOIN sessions s ON s.id = e.session_id
@@ -63,7 +137,7 @@ export function describe(log) {
   return {
     tables: log.prepare(`
       SELECT sql FROM sqlite_master
-      WHERE type = 'table' AND name IN ('sessions', 'events', 'event_reads', 'facts', 'fact_sources', 'accesses')
+      WHERE type = 'table' AND name IN ('sessions', 'events', 'event_reads', 'facts', 'fact_sources', 'accesses', 'event_vectors', 'fact_vectors')
       ORDER BY name`).all().map((row) => row.sql),
     kinds: log.prepare("SELECT kind, COUNT(*) AS events FROM events GROUP BY kind ORDER BY events DESC").all(),
     projects: log.prepare(`
