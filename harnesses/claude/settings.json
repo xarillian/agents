@@ -50,7 +50,7 @@
       "mcp__plugin_andgo-company_slack__slack_search_public_and_private"
     ]
   },
-  "model": "claude-opus-5-5",
+  "model": "fable",
   "hooks": {
     "SessionStart": [
       {
@@ -204,5 +204,11 @@
   "theme": "dark-daltonized",
   "idleCompaction": false,
   "switchModelsOnFlag": false,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "Pushing a feature branch to origin and opening or updating its GitLab merge request with glab, when the user asked for the work to be implemented"
+    ]
+  }
 }
