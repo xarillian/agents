@@ -35,6 +35,23 @@ test("a Claude Code transcript becomes the session's events, and a tool result k
   });
 });
 
+test("in Code Mode only the script and its result are logged, not the virtual copies of the calls it made", () => {
+  const log = emptyLog();
+  const transcript = jsonl(join(scratch(), "s1.jsonl"), [
+    claudeSaid("assistant", [{ type: "tool_use", id: "toolu_1", name: "REPL", input: { code: "await $`just tunnel`" } }]),
+    claudeSaid("assistant", [{ type: "tool_use", id: "repl_1", name: "Bash", input: { command: "just tunnel" } }], { isVirtual: true }),
+    claudeSaid("user", [{ type: "tool_result", tool_use_id: "repl_1", content: "" }], { isVirtual: true, toolUseResult: { stdout: "listening on 8443" } }),
+    claudeSaid("user", [{ type: "tool_result", tool_use_id: "toolu_1", content: "listening on 8443" }]),
+  ]);
+
+  ingest(log, claude, { sessionId: "s1", transcript, cwd: scratch() });
+
+  assert.deepEqual(contents(log, "s1"), [
+    { kind: "tool_call", tool: "REPL", content: '{"code":"await $`just tunnel`"}' },
+    { kind: "tool_result", tool: "REPL", content: "listening on 8443" },
+  ]);
+});
+
 test("a secret a tool printed is masked before it is logged, so no search can find it", () => {
   const log = emptyLog();
   const token = fakeToken();

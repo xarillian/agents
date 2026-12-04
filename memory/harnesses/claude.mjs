@@ -26,12 +26,14 @@ function sources(transcript, sessionId) {
 }
 
 /**
- * The transcript also holds the harness's own bookkeeping, and after a compaction a summary of
- * events already logged; only what was said and done is an event.
+ * The transcript also holds the harness's own bookkeeping, after a compaction a summary of
+ * events already logged, and in Code Mode a virtual copy of each call a script made, whose
+ * command is in the script and whose output is in the script's result; only what was said
+ * and done is an event.
  */
 function events(record) {
   if (record.type !== "user" && record.type !== "assistant") return [];
-  if (record.isCompactSummary) return [];
+  if (record.isCompactSummary || record.isVirtual) return [];
   const { role, content } = record.message ?? {};
   const blocks = typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
   return blocks.flatMap((block) => eventOf(block, role)).map((event) => ({ ...event, at: record.timestamp }));
