@@ -1,6 +1,6 @@
 #!/bin/sh
-# Prompt evaluation before any retry or workaround. Fires on every non-zero
-# exit, expected ones included, so it asks for judgement rather than a log.
+# Prompt snag evaluation before retrying or working around a failure. Fires on every
+# non-zero exit (including expected ones), so the model must judge whether it's a snag.
 cat <<'EOF'
 {
   "hookSpecificOutput": {

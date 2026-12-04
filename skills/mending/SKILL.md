@@ -10,8 +10,8 @@ metadata:
 # Mending
 Record friction to `MENDING.yaml` so `/mend` can inspect patterns and patch the underlying setup, docs, or skills.
 
-## When to Record
-Default to **recording**. If an event triggered this skill, log it unless it hits one of the strict exclusions below. Workarounds hide broken setups—log first, work around second.
+## When to record
+Default to **recording**. If an event triggered this skill, log it unless it hits one of the strict exclusions below. Workarounds hide broken setups. Log first, work around second.
 
 **Record when:**
 - A tool, command, or API fails. If one of these fail unexpectedly, exited non-zero due to setup or schema issues, or if a permission roadblock is hit.

@@ -94,12 +94,12 @@ link_commands() {
     return 0
 }
 
-# Frontmatter versions the source; harnesses would load it as instructions.
+# Strip frontmatter before generating AGENTS.md so harnesses don't load metadata as instructions.
 strip_frontmatter() {
     awk 'NR == 1 && /^---$/ { front = 1; next } front && /^---$/ { front = 0; next } !front' "$1"
 }
 
-# Antigravity only inlines `@[label](path)` includes; bare `@path` stays a reference.
+# Antigravity only inlines `@[label](path)` includes and leaves bare `@path` as a reference.
 build_antigravity_agents() {
     awk '
         /^@[^[:space:]]+$/ {
@@ -114,7 +114,7 @@ build_antigravity_agents() {
     ' "$1"
 }
 
-# Antigravity exposes skills as slash commands; commands/*.md omit `name:`.
+# Antigravity exposes skills as slash commands, whereas commands/*.md omit `name:`.
 build_antigravity_commands() {
     local destination="$1"
     local command
@@ -136,8 +136,7 @@ build_antigravity_commands() {
     return 0
 }
 
-# `pi install` rewrites every matching entry's spelling, so packages already
-# listed are left alone to keep settings.json from churning on each refresh.
+# Skip `pi install` for already-configured packages because it rewrites entries and churns settings.json.
 pi_package_installed() {
     jq -e --arg source "packages/$1" \
         '.packages // [] | any((.source? // .) | ltrimstr("./") == $source)' \
@@ -159,14 +158,13 @@ install_pi_packages() {
 
 CLAUDE_SETTINGS="$REPO/harnesses/claude/settings.json"
 
-# A link, so whatever Claude Code saves (approvals, /model) lands in the repo.
+# Symlink settings so interactive changes in Claude Code (approvals, /model) land in the repo.
 install_claude_settings() {
     rm -f ~/.claude/settings.json
     ln -s "$CLAUDE_SETTINGS" ~/.claude/settings.json
 }
 
-# Settings are shared by every profile, but the Andgo marketplace is only
-# reachable from treetops; its plugins are skipped everywhere else.
+# Settings are shared across profiles, but the Andgo marketplace is only reachable from treetops.
 marketplace_reachable() {
     [[ "$1" != andgo-plugins || "$PROFILE" == treetops ]]
 }
@@ -192,8 +190,7 @@ add_claude_marketplaces() {
     return 0
 }
 
-# Builtin plugins ship inside Claude Code; enabling them in settings is
-# the whole install.
+# Builtin plugins ship with Claude Code and only need to be enabled in settings.json.
 enabled_claude_plugins() {
     jq -r '.enabledPlugins | to_entries[]
         | select(.value and (.key | endswith("@builtin") | not)) | .key' \
@@ -250,7 +247,7 @@ link_commands ~/.claude/commands
 add_claude_marketplaces
 install_claude_plugins
 
-# Linked beside what Antigravity writes there itself (config.json, projects/).
+# Link managed files alongside Antigravity's own state (config.json, projects/).
 mkdir -p ~/.gemini/config ~/.gemini/antigravity-cli
 rm -f ~/.gemini/AGENTS.md ~/.gemini/antigravity-cli/statusline.sh
 ln -s "$BUILD/antigravity/AGENTS.md" ~/.gemini/AGENTS.md
@@ -268,9 +265,8 @@ link_folders "$REPO/skills" ~/.claude/skills ~/.gemini/config/skills
 link_folders "$REPO/profiles/$PROFILE/skills" ~/.claude/skills ~/.pi/agent/skills ~/.gemini/config/skills
 link_folders "$BUILD/antigravity/commands" ~/.gemini/config/skills
 
-# Linked beside what Herdr writes there itself (shipped layouts, mods and
-# themes, click state). Mods are linked whole: Herdr's reload watch skips
-# symlinked files, so a mod made of links would never hot-reload.
+# Link config alongside Herdr's own state (shipped layouts, mods, themes, click state).
+# Mod folders are linked whole rather than as individual file symlinks.
 HERDR_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app"
 link_config_tree "$REPO/harnesses/herdr/config" "$HERDR_HOME"
 prune_repo_links "$HERDR_HOME" "$REPO/profiles"

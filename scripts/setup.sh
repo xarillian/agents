@@ -8,27 +8,22 @@ parse_profile "$@"
 shift 2
 [[ $# == 0 ]] || usage
 
-## == pi.dev ==
 if ! command -v pi >/dev/null; then
     echo "pi.dev is not installed; installing..."
     curl -fsSL https://pi.dev/install.sh | sh
 fi
 
-## == Claude Code ==
 if ! command -v claude >/dev/null; then
     echo "claude code is not installed; installing..."
     curl -fsSL https://claude.ai/install.sh | sh
 fi
 
-## == Antigravity ==
 if ! command -v agy >/dev/null; then
     echo "antigravity cli is not installed; installing..."
     curl -fsSL https://antigravity.google/cli/install.sh | bash
 fi
 
-## == Redis ==
-# Holds the facts `memory pin` puts before each session. Nothing can rebuild them, so
-# Redis is told to keep every write on disk rather than its periodic snapshot.
+# Redis caches pinned memory facts, which cannot be rebuilt from transcripts, so enable AOF persistence.
 persist_redis_writes() {
     local attempt
 
@@ -51,8 +46,7 @@ if ! command -v redis-cli >/dev/null; then
 fi
 command -v redis-cli >/dev/null && persist_redis_writes
 
-## == betterleaks ==
-# Masks secrets before `memory` logs a session; without it nothing is logged.
+# betterleaks masks secrets before `memory` logs transcripts or facts; without it, ingestion fails closed.
 if ! command -v betterleaks >/dev/null; then
     if command -v brew >/dev/null; then
         echo "betterleaks is not installed; installing..."

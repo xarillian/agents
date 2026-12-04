@@ -3,7 +3,7 @@ name: developing-on-kaleidoscope
 description: Use when creating, modifying, deploying, or just examining a dir in `~/dev` or `~/server` that kaleidoscope serves or will serve on the tailnet, including work started from home (~).
 ---
 
-# Development Guidance
+# Development guidance
 
 Apps live in `~/dev` on kaleidoscope. We serve them on the tailnet from `~/server`.
 
@@ -19,9 +19,9 @@ cd ~/server/services/<service> && docker compose up -d --build
 
 The build copies the working tree, including uncommitted changes. Don't copy files into a running container.
 
-## Local Development
+## Local development
 
-kaleidoscope currently does not resolve its own services -- if it is updated to, remedy this line. From here, use `http://127.0.0.1:<port>`.
+kaleidoscope currently does not resolve its own services. If it is updated to, remedy this line. From here, use `http://127.0.0.1:<port>`.
 
 Some apps learn "who" from the `Tailscale-User-Login` header that `tailscale serve` adds. On localhost it is missing, so it answers `401`. Pass it to `curl` with `-H`: `-H 'Tailscale-User-Login: xarillian@github'`.
 
@@ -31,7 +31,7 @@ Note that live apps hold real data. It is wise to test migrations prior to deplo
 
 Some apps and some servers have their own skills, commands, context, et al. Check for either .agents and .claude dirs in a server or application dir if those files aren't already in context. 
 
-## Browser Use
+## Browser use
 
 Use Claude in Chrome. Load the core browser tools in one ToolSearch call first.
 

@@ -24,7 +24,7 @@ Open a todolist with one entry per phase before writing anything.
 Skip "Measure" when no claim is comparative.
 
 ## Phase A: Gather
-1. Read the code under discussion until you can say how it behaves and why it is shaped that way. Note the exact vocabulary used; we should _only_ utilize that vocabulary, except comparatively, e.g. "an egregore, called elsewhere a tulpa, is...".
+1. Read the code under discussion until you can say how it behaves and why it is shaped that way. Note the exact vocabulary used; we should _only_ use that vocabulary, except comparatively, e.g. "an egregore, called elsewhere a tulpa, is...".
 2. Read the user's plans and roadmap, as well as agentic sessions for the project. Weaknesses come from here, not from generic concerns.
 3. Establish competing patterns or architecture. Build these in your scratchpad. Merged MRs/PRs often say why a design has changed, so also view GitHub or GitLab.
 4. Tag every note as **measured**, **read in source**, or **inferred**. Keep a list of every source. The source follows the claim onto its slide's footer; the tag and the full trail go in its speaker notes.
