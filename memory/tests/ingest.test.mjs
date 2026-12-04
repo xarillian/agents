@@ -80,6 +80,23 @@ test("skips virtual sub-calls in Code Mode so only the enclosing script call and
   ]);
 });
 
+test("logs a skill's instructions as a skill use and the harness's own notes as the harness's, not the user's", () => {
+  const log = emptyLog();
+  const transcript = jsonl(join(scratch(), "s1.jsonl"), [
+    claudeSaid("user", "write my standup"),
+    claudeSaid("user", [{ type: "text", text: "Base directory for this skill: /home/mole/.claude/skills/standup\n\n# Standup" }], { isMeta: true }),
+    claudeSaid("user", "<local-command-caveat>The command below was run by the user.</local-command-caveat>", { isMeta: true }),
+  ]);
+
+  ingest(log, claude, { sessionId: "s1", transcript, cwd: scratch() });
+
+  assert.deepEqual(contents(log, "s1"), [
+    { kind: "user", tool: null, content: "write my standup" },
+    { kind: "skill", tool: "standup", content: "Base directory for this skill: /home/mole/.claude/skills/standup\n\n# Standup" },
+    { kind: "harness", tool: null, content: "<local-command-caveat>The command below was run by the user.</local-command-caveat>" },
+  ]);
+});
+
 test("logs a message the user typed mid-turn as a user event, but not queued messages from anyone else", () => {
   const log = emptyLog();
   const queued = (prompt, origin) => ({ type: "attachment", timestamp: at, attachment: { type: "queued_command", prompt, commandMode: "prompt", origin } });

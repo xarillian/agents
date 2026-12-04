@@ -34,7 +34,14 @@ function events(record) {
   if (record.isCompactSummary || record.isVirtual) return [];
   const { role, content } = record.message ?? {};
   const blocks = typeof content === "string" ? [{ type: "text", text: content }] : (content ?? []);
-  return blocks.flatMap((block) => eventOf(block, role)).map((event) => ({ ...event, at: record.timestamp }));
+  const spoken = record.isMeta ? harnessSaid : (text) => textEvent(role, text);
+  return blocks.flatMap((block) => eventOf(block, spoken)).map((event) => ({ ...event, at: record.timestamp }));
+}
+
+/** `isMeta` records speak in the user's role but come from the harness: a loaded skill's instructions, or its own notes. */
+function harnessSaid(text) {
+  const skillDirectory = text.match(/^Base directory for this skill: (.+)/)?.[1];
+  return skillDirectory ? [{ kind: "skill", tool: basename(skillDirectory), content: text }] : textEvent("harness", text);
 }
 
 /**
@@ -47,10 +54,10 @@ function queuedPrompt(record) {
   return textEvent("user", textOf(prompt)).map((event) => ({ ...event, at: record.timestamp }));
 }
 
-function eventOf(block, role) {
+function eventOf(block, spoken) {
   switch (block.type) {
     case "text":
-      return textEvent(role, block.text);
+      return spoken(block.text);
     case "thinking":
       return textEvent("thinking", block.thinking);
     case "tool_use":
