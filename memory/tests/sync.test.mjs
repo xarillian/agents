@@ -25,7 +25,7 @@ function logWithFacts(...facts) {
   return { log, ids };
 }
 
-test("a pinned fact that is edited shows its new words, and keeps its expiry", async (t) => {
+test("updates pinned fact text in Redis on edit while preserving expiry", async (t) => {
   const redis = await startRedis(t);
   const { log, ids: [port] } = logWithFacts(["/dev/app", "the tunnel port is 8080"]);
   pin(redis, { ...factOf(log, port), expiresInDays: 7, now });
@@ -38,7 +38,7 @@ test("a pinned fact that is edited shows its new words, and keeps its expiry", a
   assert.deepEqual(log.prepare("SELECT * FROM fact_changes").all(), []);
 });
 
-test("a pinned fact that is superseded or deleted is no longer shown", async (t) => {
+test("removes superseded or deleted facts from Redis pins", async (t) => {
   const redis = await startRedis(t);
   const { log, ids: [old, gone, replacement] } = logWithFacts(["/dev/app", "port 8080"], ["/dev/app", "moles"], ["/dev/app", "port 8443"]);
   pin(redis, { ...factOf(log, old), now });
@@ -51,7 +51,7 @@ test("a pinned fact that is superseded or deleted is no longer shown", async (t)
   assert.deepEqual(pinnedIn(redis, "/dev/app"), []);
 });
 
-test("the facts a project's sessions look up most are shown, five at most and three from everywhere", async (t) => {
+test("caches up to five hot project facts and three hot everywhere facts", async (t) => {
   const redis = await startRedis(t);
   const projectFacts = Array.from({ length: 7 }, (_, i) => ["/dev/app", `app fact ${i}`]);
   const everywhereFacts = Array.from({ length: 4 }, (_, i) => [EVERYWHERE, `shared fact ${i}`]);
@@ -68,7 +68,7 @@ test("the facts a project's sessions look up most are shown, five at most and th
   assert.match(context, new RegExp(`- \\[fact ${ids[6]}, looked up in 7 sessions\\] app fact 6`));
 });
 
-test("a pinned fact is shown once, as pinned, not again as hot", async (t) => {
+test("excludes already-pinned facts from hot facts", async (t) => {
   const redis = await startRedis(t);
   const { log, ids: [port] } = logWithFacts(["/dev/app", "the tunnel port is 8443"]);
   recordAccess(log, [port], "reader", recently);

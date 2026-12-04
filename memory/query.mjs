@@ -1,9 +1,9 @@
 import { constants } from "node:sqlite";
 import { maskSecrets } from "./mask.mjs";
 
-/** The log is the sessions' record and only the facts are anyone's to write, so a query may change those tables and nothing else. */
+/** Sessions and events are append-only logs; ad-hoc SQL queries may only modify fact tables. */
 const WRITABLE = /^(facts|fact_sources|fact_changes|facts_fts(_\w+)?)$/;
-/** How often a fact is looked up is measured, not claimed: a query may only take accesses away, with the fact they belong to. */
+/** Allow cascading deletes from `accesses` when deleting a fact, but deny direct inserts or edits. */
 const DELETABLE = "accesses";
 const WRITES = new Set([constants.SQLITE_INSERT, constants.SQLITE_UPDATE, constants.SQLITE_DELETE]);
 const ALLOWED = new Set([
@@ -12,13 +12,9 @@ const ALLOWED = new Set([
   constants.SQLITE_FUNCTION,
   constants.SQLITE_RECURSIVE,
 ]);
-/** FTS5 asks for `data_version` as it reads; the rest let a session see a table's columns. */
+/** FTS5 requires `data_version` during queries; the rest support schema inspection. */
 const READABLE_PRAGMAS = new Set(["data_version", "table_info", "table_xinfo", "foreign_key_list", "index_list"]);
 
-/**
- * Runs one SQL statement on the log: the rows it returns, or how many rows it changed. A statement
- * that writes is masked first, so a fact can't carry a secret the log itself would never hold.
- */
 export function runQuery(log, sql) {
   log.exec("PRAGMA foreign_keys = ON");
   try {

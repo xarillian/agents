@@ -1,10 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { basename, dirname } from "node:path";
 
-/**
- * The main checkout that `cwd` belongs to, so every worktree of a repository is one project.
- * Outside a repository a directory is its own project.
- */
 export function projectOf(cwd) {
   const gitDir = commonGitDir(cwd);
   return gitDir && basename(gitDir) === ".git" ? dirname(gitDir) : cwd;

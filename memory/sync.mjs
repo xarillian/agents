@@ -3,16 +3,10 @@ import { EVERYWHERE, factOf } from "./log.mjs";
 import { hotFacts } from "./recall.mjs";
 
 const DAY_MS = 86_400_000;
-/** How far back a look-up still counts toward a fact being hot. */
 export const HOT_DAYS = 30;
-/** Every project's sessions see the everywhere facts too, so fewer of those earn a place. */
+/** Cap `everywhere` hot facts lower than project facts because every session receives both. */
 export const HOT_PER_SCOPE = { [EVERYWHERE]: 3, project: 5 };
 
-/**
- * Brings the cache in line with the log: pins follow their facts' edits and drop out when a fact is
- * deleted or superseded, and each scope's hot facts are recounted. A change Redis can't take stays
- * queued in `fact_changes` for the next sync.
- */
 export function syncCache(log, redis, { scopes, now }) {
   const changed = applyFactChanges(log, redis, now);
   for (const scope of new Set([...scopes, ...changed])) refreshHot(log, redis, scope, now);

@@ -2,10 +2,6 @@ import { EVERYWHERE, sourcesOf } from "./log.mjs";
 
 const SNIPPET_TOKENS = 16;
 
-/**
- * The facts and events that best match a full-text query, best first: a few words round each
- * match, and where to read on. Facts are searched in the project and everywhere; events in the project.
- */
 export function search(log, { query, project, limit }) {
   const facts = log.prepare(`
     SELECT f.id, f.project, f.superseded_by, snippet(facts_fts, 0, '[', ']', ' … ', ${SNIPPET_TOKENS}) AS snippet
@@ -23,7 +19,6 @@ export function search(log, { query, project, limit }) {
   return { facts, events };
 }
 
-/** An event with up to `around` of its session's events on each side, in order. */
 export function eventWindow(log, id, around) {
   const focus = log.prepare("SELECT session_id, seq FROM events WHERE id = ?").get(id);
   if (!focus) return [];
@@ -34,18 +29,15 @@ export function eventWindow(log, id, around) {
     ORDER BY e.seq`).all(focus.session_id, focus.seq - around, focus.seq + around);
 }
 
-/** The facts that cite any of these events. */
 export function factsCiting(log, eventIds) {
   return log.prepare("SELECT DISTINCT fact_id FROM fact_sources WHERE event_id IN (SELECT value FROM json_each(?))")
     .all(JSON.stringify(eventIds)).map(({ fact_id }) => fact_id);
 }
 
-/** The facts this one replaced. */
 export function supersedes(log, factId) {
   return log.prepare("SELECT id FROM facts WHERE superseded_by = ? ORDER BY id").all(factId).map(({ id }) => id);
 }
 
-/** Recent sessions, newest first, with how many events each holds. */
 export function listSessions(log, { project, since, limit }) {
   return log.prepare(`
     SELECT s.id, s.harness, s.project, s.parent_session_id, s.started_at, s.ended_at, COUNT(e.id) AS events
@@ -71,7 +63,7 @@ export function describe(log) {
   };
 }
 
-/** Notes that a session looked these facts up; a session counts once per fact however often it looks. */
+/** Record at most one access per (fact, session) so repeated reads in one session don't inflate rank. */
 export function recordAccess(log, factIds, sessionId, at) {
   const record = log.prepare(`
     INSERT INTO accesses (fact_id, session_id, at) VALUES (?, ?, ?)
@@ -79,7 +71,6 @@ export function recordAccess(log, factIds, sessionId, at) {
   for (const id of new Set(factIds)) record.run(id, sessionId, at);
 }
 
-/** The standing facts of a scope that the most sessions looked up since `since`, then the most recently looked up. */
 export function hotFacts(log, { scope, since, limit, excluding }) {
   return log.prepare(`
     SELECT f.id, f.fact, COUNT(a.session_id) AS sessions

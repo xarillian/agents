@@ -1,7 +1,7 @@
 import { globSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { said, textOf } from "./blocks.mjs";
+import { textEvent, textOf } from "./blocks.mjs";
 
 const name = "claude";
 
@@ -16,7 +16,6 @@ function current(env) {
   return transcript ? { sessionId, transcript } : null;
 }
 
-/** A session's built-in subagents write beside it, one transcript each. */
 function sources(transcript, sessionId) {
   const subagents = globSync(join(dirname(transcript), sessionId, "subagents", "*.jsonl"));
   return [
@@ -26,10 +25,8 @@ function sources(transcript, sessionId) {
 }
 
 /**
- * The transcript also holds the harness's own bookkeeping, after a compaction a summary of
- * events already logged, and in Code Mode a virtual copy of each call a script made, whose
- * command is in the script and whose output is in the script's result; only what was said
- * and done is an event.
+ * Skip bookkeeping entries, compaction summaries (which restate already-logged events),
+ * and Code Mode `isVirtual` tool entries (whose code and output already appear on the enclosing script call).
  */
 function events(record) {
   if (record.type !== "user" && record.type !== "assistant") return [];
@@ -42,9 +39,9 @@ function events(record) {
 function eventOf(block, role) {
   switch (block.type) {
     case "text":
-      return said(role, block.text);
+      return textEvent(role, block.text);
     case "thinking":
-      return said("thinking", block.thinking);
+      return textEvent("thinking", block.thinking);
     case "tool_use":
       return [{ kind: "tool_call", tool: block.name, callId: block.id, content: JSON.stringify(block.input) }];
     case "tool_result":

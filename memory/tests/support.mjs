@@ -9,14 +9,13 @@ import { openLog } from "../log.mjs";
 
 export const at = "2026-12-03T10:00:00.000Z";
 
-/** One line of a Claude Code transcript. */
 export function claudeSaid(role, content, extra = {}) {
   return { type: role, timestamp: at, message: { role, content }, ...extra };
 }
 
 const ALPHANUMERIC = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/** Made up on each run: a token-shaped literal in a public repository trips GitHub's own scanner. */
+/** Generated per run so no token-shaped literal is committed to a public repo. */
 export function fakeToken() {
   return "ghp_" + Array.from(randomBytes(36), (byte) => ALPHANUMERIC[byte % ALPHANUMERIC.length]).join("");
 }
@@ -43,7 +42,6 @@ export function contents(log, sessionId) {
   return log.prepare("SELECT kind, tool, content FROM events WHERE session_id = ? ORDER BY seq").all(sessionId).map((event) => ({ ...event }));
 }
 
-/** A throwaway Redis on a socket of its own, so tests never touch the facts this machine really holds. */
 export async function startRedis(t) {
   const dir = scratch();
   const socket = join(dir, "redis.sock");

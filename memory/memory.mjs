@@ -19,7 +19,7 @@ const FOCUS_CHARS = 20_000;
 const NEIGHBOUR_CHARS = 400;
 const QUERY_CHARS = 40_000;
 
-const USAGE = `memory: the log of past agent sessions, and the facts drawn from it
+const USAGE = `memory: session log and facts
 
   memory search "<words>" [--everywhere] [--limit <n>]
   memory read <event id> [--around <n>]
@@ -31,10 +31,10 @@ const USAGE = `memory: the log of past agent sessions, and the facts drawn from 
   memory forget <fact id> [--everywhere]
   memory pinned
 
-Search takes SQLite FTS5 syntax: words, "quoted phrases", AND, OR, NOT, prefix*.
-Search, list, forget and pinned work on the current project unless --everywhere is given.
-Query runs one SQL statement; it may write to facts and fact_sources, and nothing else of the log.
-Sessions starting in a project are shown its pinned facts and the facts its sessions look up most.`;
+Search uses SQLite FTS5 syntax: words, "quoted phrases", AND, OR, NOT, prefix*.
+Search, list, forget, and pinned scope to the current project unless --everywhere is passed.
+Query runs one SQL statement. It can only write to facts and fact_sources.
+New sessions receive pinned facts and the most-read facts for their project.`;
 
 const commands = {
   search: searchLog,
@@ -77,25 +77,25 @@ try {
 function searchLog(query) {
   if (!query) throw new Error("give the words to search for");
   const { log } = currentLog();
-  const project = options.everywhere ? null : here();
-  const { facts, events } = matchesFor(log, { query, project, limit: Number(options.limit) });
+  const project = options.everywhere ? null : currentProject();
+  const { facts, events } = searchWithFtsHint(log, { query, project, limit: Number(options.limit) });
   if (facts.length + events.length === 0) {
     console.log(project ? `No matches in ${basename(project)}. Add --everywhere to search every project.` : "No matches.");
     return;
   }
   for (const fact of facts) {
     const replaced = fact.superseded_by ? `, superseded by fact ${fact.superseded_by}` : "";
-    console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}${replaced}\n    ${flat(fact.snippet)}`);
+    console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}${replaced}\n    ${singleLine(fact.snippet)}`);
   }
-  for (const event of events) console.log(`${heading(event)}\n    ${flat(event.snippet)}`);
+  for (const event of events) console.log(`${heading(event)}\n    ${singleLine(event.snippet)}`);
 }
 
-/** FTS5 reads a bare hyphen, dot or slash as query syntax, and its complaint does not say so. */
-function matchesFor(log, criteria) {
+/** FTS5 treats a bare hyphen, dot, or slash as query syntax, and its error message doesn't clarify that. */
+function searchWithFtsHint(log, criteria) {
   try {
     return search(log, criteria);
   } catch (error) {
-    throw new Error(`FTS5 could not read the query (${error.message}). Put words with punctuation in double quotes: '"feature-flag"'.`);
+    throw new Error(`FTS5 could not parse the query (${error.message}). Quote words with punctuation: '"feature-flag"'.`);
   }
 }
 
@@ -110,9 +110,9 @@ function readEvent(eventId) {
   const window = eventWindow(log, eventId, Number(options.around));
   if (window.length === 0) throw new Error(`no event ${eventId}`);
   for (const event of window) {
-    console.log(`${heading(event)}\n${clip(event.content, event.id === eventId ? FOCUS_CHARS : NEIGHBOUR_CHARS)}\n`);
+    console.log(`${heading(event)}\n${truncateOutput(event.content, event.id === eventId ? FOCUS_CHARS : NEIGHBOUR_CHARS)}\n`);
   }
-  lookedUp(log, session, factsCiting(log, window.map(({ id }) => id)));
+  recordFactAccess(log, session, factsCiting(log, window.map(({ id }) => id)));
 }
 
 function readFact(factId) {
@@ -120,20 +120,20 @@ function readFact(factId) {
   const fact = factOf(log, factId);
   if (!fact) throw new Error(`no fact ${factId}`);
   const replaced = supersedes(log, factId);
-  console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}  written ${day(fact.written_at)}`);
+  console.log(`fact ${fact.id}  ${scopeTitle(fact.project)}  written ${formatDate(fact.written_at)}`);
   console.log(fact.fact);
   console.log(`cites events ${fact.sources.join(", ") || "none"}`);
   if (fact.superseded_by) console.log(`superseded by fact ${fact.superseded_by}`);
   if (replaced.length > 0) console.log(`supersedes fact ${replaced.join(", ")}`);
-  lookedUp(log, session, [factId]);
+  recordFactAccess(log, session, [factId]);
 }
 
 function listLog() {
   const { log } = currentLog();
-  const project = options.everywhere ? null : here();
+  const project = options.everywhere ? null : currentProject();
   for (const s of listSessions(log, { project, since: options.since, limit: Number(options.limit) })) {
     const parent = s.parent_session_id ? `  (subagent of ${s.parent_session_id})` : "";
-    console.log(`${s.id}  ${day(s.started_at)}  ${s.harness}  ${basename(s.project)}  ${s.events} events${parent}`);
+    console.log(`${s.id}  ${formatDate(s.started_at)}  ${s.harness}  ${basename(s.project)}  ${s.events} events${parent}`);
   }
 }
 
@@ -143,7 +143,7 @@ function describeLog() {
   console.log("\nevents_fts and facts_fts are FTS5 indexes over events.content and facts.fact: WHERE events_fts MATCH '<query>', joined ON events.id = events_fts.rowid.");
   console.log(`\nEvents by kind: ${kinds.map(({ kind, events }) => `${kind} ${events}`).join(", ") || "none yet"}`);
   for (const { project, harness, sessions, first, last } of projects) {
-    console.log(`${project} (${harness}): ${sessions} sessions, ${day(first)} to ${day(last)}`);
+    console.log(`${project} (${harness}): ${sessions} sessions, ${formatDate(first)} to ${formatDate(last)}`);
   }
   for (const { project, facts: count, superseded } of facts) {
     console.log(`${scopeTitle(project)}: ${count} facts, ${superseded} superseded`);
@@ -154,9 +154,9 @@ function queryLog(sql) {
   if (!sql) throw new Error("give the SQL to run");
   const { log } = currentLog();
   const { rows, changes, wrote } = runQuery(log, sql);
-  if (rows) console.log(clip(rows.map((row) => JSON.stringify(row)).join("\n"), QUERY_CHARS));
+  if (rows) console.log(truncateOutput(rows.map((row) => JSON.stringify(row)).join("\n"), QUERY_CHARS));
   else console.log(`${changes} ${changes === 1 ? "row" : "rows"} changed`);
-  if (wrote) keepCacheTrue(log);
+  if (wrote) syncCacheBestEffort(log);
 }
 
 function pinFact(id) {
@@ -166,37 +166,35 @@ function pinFact(id) {
   if (!fact) throw new Error(`no fact ${id}`);
   if (fact.superseded_by) throw new Error(`fact ${id} is superseded by fact ${fact.superseded_by}; pin that one`);
   pin(redis, { ...fact, expiresInDays: Number(options.expires ?? 0), now: new Date() });
-  keepCacheTrue(log, [fact.project]);
+  syncCacheBestEffort(log, [fact.project]);
   console.log(`Pinned fact ${id} for ${scopeTitle(fact.project)}.`);
 }
 
 function forgetFact(id) {
   if (!id) throw new Error("give the id of the fact to forget");
-  const scope = options.everywhere ? EVERYWHERE : here();
+  const scope = options.everywhere ? EVERYWHERE : currentProject();
   const forgot = forget(redis, scope, id);
-  keepCacheTrue(openLog(LOG_PATH), [scope]);
+  syncCacheBestEffort(openLog(LOG_PATH), [scope]);
   console.log(forgot ? `Forgot fact ${id} for ${scopeTitle(scope)}.` : `No fact ${id} pinned for ${scopeTitle(scope)}.`);
 }
 
 function listShown() {
-  for (const { scope, pinned, hot } of shownByScope(redis, here())) {
+  for (const { scope, pinned, hot } of shownByScope(redis, currentProject())) {
     console.log(scopeTitle(scope));
-    for (const fact of pinned) console.log(`${pinnedLine(fact)}${fact.expires_at ? ` (expires ${day(fact.expires_at)})` : ""}`);
+    for (const fact of pinned) console.log(`${pinnedLine(fact)}${fact.expires_at ? ` (expires ${formatDate(fact.expires_at)})` : ""}`);
     for (const fact of hot) console.log(hotLine(fact));
   }
 }
 
-/** A fact that is read, not one that merely turns up in a search, is one in use, and what's in use is what's shown. */
-function lookedUp(log, session, factIds) {
+function recordFactAccess(log, session, factIds) {
   if (!session || factIds.length === 0) return;
   recordAccess(log, factIds, session.sessionId, new Date().toISOString());
-  keepCacheTrue(log);
+  syncCacheBestEffort(log);
 }
 
-/** Without Redis the log still answers; what the cache missed is caught up on the next sync. */
-function keepCacheTrue(log, scopes = []) {
+function syncCacheBestEffort(log, scopes = []) {
   try {
-    syncCache(log, redis, { scopes: [EVERYWHERE, here(), ...scopes], now: new Date() });
+    syncCache(log, redis, { scopes: [EVERYWHERE, currentProject(), ...scopes], now: new Date() });
   } catch (error) {
     if (!(error instanceof RedisUnavailable)) throw error;
   }
@@ -217,7 +215,6 @@ function contextForHook() {
   });
 }
 
-/** A hook that fails must not take the session down with it, so it still gives its harness a harmless answer. */
 function answerHook(work) {
   const harness = harnesses[options.harness];
   if (!harness) throw new Error(`--harness must be one of ${Object.keys(harnesses).join(", ")}`);
@@ -234,7 +231,7 @@ function answerHook(work) {
   if (reply) console.log(reply);
 }
 
-/** The log, brought up to date with the session asking, so it can find and cite what it has just seen. */
+/** Catch up the active session's transcript before querying so recent events are already searchable. */
 function currentLog() {
   const log = openLog(LOG_PATH);
   const session = currentSession(process.env);
@@ -242,7 +239,7 @@ function currentLog() {
   return { log, session };
 }
 
-function here() {
+function currentProject() {
   return projectOf(process.cwd());
 }
 
@@ -250,15 +247,15 @@ function heading({ id, at, session_id, seq, project, kind, tool }) {
   return `event ${id}  ${at.slice(0, 16).replace("T", " ")}  ${basename(project)}  session ${session_id} seq ${seq}  ${tool ? `${kind}:${tool}` : kind}`;
 }
 
-function flat(text) {
+function singleLine(text) {
   return text.replace(/\s+/g, " ");
 }
 
-function day(timestamp) {
+function formatDate(timestamp) {
   return timestamp?.slice(0, 10) ?? "unknown";
 }
 
-function clip(text, limit) {
+function truncateOutput(text, limit) {
   if (text.length <= limit) return text;
   return `${text.slice(0, limit)}\n[${text.length - limit} more characters; select substr(content, ${limit + 1}) with memory query to read on]`;
 }

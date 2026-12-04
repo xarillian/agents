@@ -16,7 +16,7 @@ const claudeTurn = [
   claudeSaid("assistant", [{ type: "text", text: "The tunnel listens on 8443." }]),
 ];
 
-test("a Claude Code transcript becomes the session's events, and a tool result knows which tool spoke", () => {
+test("ingests Claude Code transcript events and links tool results to tool calls", () => {
   const log = emptyLog();
   const cwd = scratch();
   const transcript = jsonl(join(scratch(), "s1.jsonl"), claudeTurn);
@@ -34,7 +34,7 @@ test("a Claude Code transcript becomes the session's events, and a tool result k
   });
 });
 
-test("in Code Mode only the script and its result are logged, not the virtual copies of the calls it made", () => {
+test("skips virtual sub-calls in Code Mode so only the enclosing script call and result are logged", () => {
   const log = emptyLog();
   const transcript = jsonl(join(scratch(), "s1.jsonl"), [
     claudeSaid("assistant", [{ type: "tool_use", id: "toolu_1", name: "REPL", input: { code: "await $`just tunnel`" } }]),
@@ -51,7 +51,7 @@ test("in Code Mode only the script and its result are logged, not the virtual co
   ]);
 });
 
-test("a secret a tool printed is masked before it is logged, so no search can find it", () => {
+test("masks secrets in tool results before indexing", () => {
   const log = emptyLog();
   const token = fakeToken();
   const transcript = jsonl(join(scratch(), "s1.jsonl"), [
@@ -64,7 +64,7 @@ test("a secret a tool printed is masked before it is logged, so no search can fi
   assert.deepEqual(log.prepare("SELECT rowid FROM events_fts WHERE events_fts MATCH ?").all(`"${token}"`), []);
 });
 
-test("ingesting a transcript that has grown adds only what is new", () => {
+test("appends only new transcript lines on subsequent ingests", () => {
   const log = emptyLog();
   const session = { sessionId: "s1", transcript: jsonl(join(scratch(), "s1.jsonl"), claudeTurn.slice(0, 3)), cwd: scratch() };
   ingest(log, claude, session);
@@ -77,7 +77,7 @@ test("ingesting a transcript that has grown adds only what is new", () => {
   assert.equal(contents(log, "s1")[2].tool, "Bash");
 });
 
-test("a line the harness is still writing waits for the next ingest", () => {
+test("defers an incomplete trailing line until a newline arrives", () => {
   const log = emptyLog();
   const session = { sessionId: "s1", transcript: jsonl(join(scratch(), "s1.jsonl"), claudeTurn.slice(0, 2)), cwd: scratch() };
   const line = JSON.stringify(claudeSaid("user", "and the host?"));
@@ -91,7 +91,7 @@ test("a line the harness is still writing waits for the next ingest", () => {
   assert.equal(contents(log, "s1").at(-1).content, "and the host?");
 });
 
-test("a compaction summary restates logged events, so it is not logged again", () => {
+test("skips compaction summary records", () => {
   const log = emptyLog();
   const transcript = jsonl(join(scratch(), "s1.jsonl"), [
     claudeSaid("user", "which port does the tunnel use?"),
@@ -103,7 +103,7 @@ test("a compaction summary restates logged events, so it is not logged again", (
   assert.deepEqual(contents(log, "s1").map((event) => event.content), ["which port does the tunnel use?"]);
 });
 
-test("a built-in subagent's transcript becomes a child session of the one that started it", () => {
+test("ingests subagent transcripts as child sessions", () => {
   const log = emptyLog();
   const dir = scratch();
   const transcript = jsonl(join(dir, "s1.jsonl"), claudeTurn);
@@ -115,7 +115,7 @@ test("a built-in subagent's transcript becomes a child session of the one that s
   assert.deepEqual(contents(log, "s1/agent-a1"), [{ kind: "user", tool: null, content: "Review only src/x.rs." }]);
 });
 
-test("a pi session file becomes events, without its system prompt or compaction summaries", () => {
+test("ingests pi session events while skipping system prompts and compactions", () => {
   const log = emptyLog();
   const entry = (message) => ({ type: "message", id: "a1", parentId: null, timestamp: at, message });
   const transcript = jsonl(join(scratch(), "2026_p1.jsonl"), [
@@ -151,7 +151,7 @@ const antigravitySteps = [
   { step_index: 5, source: "SYSTEM", type: "ERROR_MESSAGE", status: "DONE", created_at: at, content: null },
 ];
 
-test("an Antigravity transcript becomes events, each result named by the call that asked for it and the system's steps left out", () => {
+test("ingests Antigravity events, links tool results by step index, and drops system steps", () => {
   const log = emptyLog();
   const transcript = jsonl(join(scratch(), "transcript.jsonl"), antigravitySteps);
 
@@ -167,7 +167,7 @@ test("an Antigravity transcript becomes events, each result named by the call th
   ]);
 });
 
-test("Antigravity's unclipped transcript is the one logged when it exists", () => {
+test("prefers transcript_full.jsonl over transcript.jsonl for Antigravity when present", () => {
   const log = emptyLog();
   const dir = scratch();
   const clipped = jsonl(join(dir, "transcript.jsonl"), [{ ...antigravitySteps[3], content: "justfile: tunn" }]);
@@ -178,7 +178,7 @@ test("Antigravity's unclipped transcript is the one logged when it exists", () =
   assert.deepEqual(contents(log, "g1").map((event) => event.content), ["justfile: tunnel port 8443"]);
 });
 
-test("an Antigravity hook payload names the conversation, its transcript under the home directory, and its workspace", () => {
+test("parses Antigravity hook payloads and emits allow decision for Stop hooks", () => {
   const payload = {
     hookEventName: "Stop", conversationId: "g1", cwd: "", workspacePaths: ["/workspace/project"],
     transcriptPath: "~/.gemini/antigravity-cli/brain/g1/.system_generated/logs/transcript.jsonl",

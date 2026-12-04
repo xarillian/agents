@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { said } from "./blocks.mjs";
+import { textEvent } from "./blocks.mjs";
 
 const name = "antigravity";
 
@@ -13,38 +13,35 @@ function fromHook(payload) {
   };
 }
 
-/** Antigravity gives the commands it runs nothing that names their conversation. */
+/** Antigravity does not expose the current conversation ID to commands it runs. */
 function current() {
   return null;
 }
 
-/** `transcript.jsonl` clips long content; the copy beside it, when written, does not. */
+/** Prefer `transcript_full.jsonl` when present because `transcript.jsonl` truncates long content. */
 function sources(transcript, sessionId) {
   const full = join(dirname(transcript), "transcript_full.jsonl");
   return [{ file: existsSync(full) ? full : transcript, sessionId }];
 }
 
-/**
- * The system's steps restate hook output, reminders and history markers; only what was said and done is an event.
- * Any other step of the model's is a tool reporting back.
- */
+/** Drop system-injected steps (hook output, reminders, history markers) to avoid re-logging prompts/context. */
 function events(record) {
   if (record.source !== "USER_EXPLICIT" && record.source !== "MODEL") return [];
   return eventsOf(record).map((event) => ({ ...event, at: record.created_at }));
 }
 
 /**
- * A result does not name its tool or its call, but each call's result is the step right after the
- * results of the calls before it, so a step's index is the id that pairs them.
+ * Tool results lack a tool name or call ID, but Antigravity emits them at `step_index`
+ * immediately following the `PLANNER_RESPONSE` that queued `tool_calls[0..N-1]`.
  */
 function eventsOf(record) {
   switch (record.type) {
     case "USER_INPUT":
-      return said("user", record.content);
+      return textEvent("user", record.content);
     case "PLANNER_RESPONSE":
       return [
-        ...said("thinking", record.thinking),
-        ...said("assistant", record.content),
+        ...textEvent("thinking", record.thinking),
+        ...textEvent("assistant", record.content),
         ...(record.tool_calls ?? []).map((call, index) => ({
           kind: "tool_call",
           tool: call.name,
@@ -53,7 +50,7 @@ function eventsOf(record) {
         })),
       ];
     default:
-      return said("tool_result", record.content).map((result) => ({ ...result, callId: String(record.step_index) }));
+      return textEvent("tool_result", record.content).map((result) => ({ ...result, callId: String(record.step_index) }));
   }
 }
 
@@ -61,7 +58,7 @@ function sessionStartReply(context) {
   return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: context } }] });
 }
 
-/** Every Antigravity hook must answer with a JSON object, and a Stop hook with its decision. */
+/** Antigravity hooks require a JSON object response, and Stop hooks require a decision field. */
 function quietReply(payload) {
   return payload.hookEventName === "Stop" ? '{"decision":"allow"}' : "{}";
 }

@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 
 const SCAN = ["stdin", "--no-banner", "--log-level", "error", "--ignore-gitleaks-allow", "--exit-code", "0", "--report-format", "json", "--report-path", "-"];
 
-/** The texts with every secret betterleaks finds in them replaced by the name of the rule that found it. */
 export function maskSecrets(texts) {
   const findings = findingsIn(texts.join("\n"));
   if (findings.length === 0) return texts;
@@ -17,15 +16,14 @@ export function maskSecrets(texts) {
 }
 
 /**
- * A weak password such as `password` is also an ordinary word, so only the match that gave it away
- * is rewritten, and only in the text it was found in.
+ * Replace only the secret substring inside `Match` so common words like `password`
+ * are masked in assignments without rewriting unrelated prose in the same text.
  */
 function maskedMatch({ Match, Secret, RuleID }) {
   const at = Match.lastIndexOf(Secret);
   return `${Match.slice(0, at)}[masked: ${RuleID}]${Match.slice(at + Secret.length)}`;
 }
 
-/** Which text a 1-based line of the joined texts belongs to. */
 function ownerOfLine(texts) {
   const firstLines = [];
   let line = 1;

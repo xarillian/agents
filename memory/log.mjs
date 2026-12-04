@@ -77,26 +77,24 @@ CREATE TRIGGER IF NOT EXISTS facts_deleted AFTER DELETE ON facts BEGIN
 END;
 `;
 
-/** Where a fact applies to every project rather than one. */
 export const EVERYWHERE = "everywhere";
 
 export function openLog(path) {
   mkdirSync(dirname(path), { recursive: true });
   const log = new DatabaseSync(path);
-  // Every live session's hooks write here, so a writer waits its turn instead of failing.
+  // Multiple live sessions write through hooks concurrently, so wait on lock contention.
   log.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
   log.exec(SCHEMA);
   addMissingColumns(log);
   return log;
 }
 
-/** Logs made before `superseded_by` existed gain it, so no fact is lost to a rebuilt table. */
+/** Migrate databases created before `superseded_by` was added to `facts`. */
 function addMissingColumns(log) {
   const columns = log.prepare("PRAGMA table_info(facts)").all().map(({ name }) => name);
   if (!columns.includes("superseded_by")) log.exec("ALTER TABLE facts ADD COLUMN superseded_by INTEGER REFERENCES facts(id)");
 }
 
-/** A fact as it stands in the log, with the events it cites, or null when there is none. */
 export function factOf(log, id) {
   const fact = log.prepare("SELECT id, project, fact, written_at, superseded_by FROM facts WHERE id = ?").get(id);
   if (!fact) return null;

@@ -1,25 +1,23 @@
 import { hotIn, pinnedIn, RedisUnavailable, scopeTitle } from "./cache.mjs";
 import { EVERYWHERE } from "./log.mjs";
 
-/** A wrong fact reaches every session until someone notices, so few are shown. */
+/** Cap pins per scope so a stale or wrong fact does not bloat every session's prompt. */
 export const PINNED_PER_SCOPE = 5;
 
 const MEMORY = "~/.agents/bin/memory";
 
 function instructions(project) {
   return `Past sessions on this machine are kept in a SQLite log, which holds what earlier sessions saw and settled. This project is ${project}.
-- \`${MEMORY} search "<words>"\` shows a few words round each matching fact and event (FTS5 syntax; quote words with punctuation), and \`read <event id> [--around n]\` reads one event and its neighbours, \`read <fact id> --fact\` one fact. Read a window, not a whole session.
-- \`list\` shows recent sessions, \`describe\` the tables, and \`query "<sql>"\` runs one SQL statement, e.g. \`SELECT seq, kind, content FROM events WHERE session_id = '<id>' AND seq BETWEEN 40 AND 50\`.
-- \`facts\` (id, project, fact, written_at, superseded_by) hold what sessions learned, citing their events in \`fact_sources\` (fact_id, event_id). A project is a path, or '${EVERYWHERE}'. Queries may write to these and nothing else of the log. When a fact turns out wrong, write the right one and set the old one's superseded_by to it.
-- Facts sessions look up most are shown here as they start. \`memory pin <fact id>\` keeps one here regardless; \`forget <fact id>\` unpins it, and \`pinned\` lists what's shown.`;
+- \`${MEMORY} search "<words>"\` shows snippets around matching facts and events (FTS5 syntax; quote words with punctuation). \`read <event id> [--around n]\` reads an event and its neighbours, and \`read <fact id> --fact\` reads a fact. Read a window instead of a full session.
+- \`list\` shows recent sessions, \`describe\` shows the schema and stats, and \`query "<sql>"\` runs one SQL statement, e.g. \`SELECT seq, kind, content FROM events WHERE session_id = '<id>' AND seq BETWEEN 40 AND 50\`.
+- \`facts\` (id, project, fact, written_at, superseded_by) store durable findings, citing events in \`fact_sources\` (fact_id, event_id). \`project\` is a repo path or '${EVERYWHERE}'. Queries can only write to \`facts\` and \`fact_sources\`. When a fact becomes outdated, insert its replacement and set the old row's \`superseded_by\` to the new ID.
+- Frequently read facts are injected at session start. \`memory pin <fact id>\` pins a fact regardless of access count, \`forget <fact id>\` unpins it, and \`pinned\` lists active facts.`;
 }
 
-/** What a session is told as it starts: how to use the log, and the facts most worth not looking up again. */
 export function sessionContext({ redis, project }) {
   return [instructions(project), ...factSections(redis, project)].join("\n\n");
 }
 
-/** What each scope shows a project's sessions: its pinned facts, then its hot ones. */
 export function shownByScope(redis, project) {
   return [EVERYWHERE, project]
     .map((scope) => ({ scope, pinned: pinnedIn(redis, scope).slice(0, PINNED_PER_SCOPE), hot: hotIn(redis, scope) }))

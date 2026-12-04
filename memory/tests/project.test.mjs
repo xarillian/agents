@@ -5,7 +5,7 @@ import test from "node:test";
 import { projectOf } from "../project.mjs";
 import { git, scratch } from "./support.mjs";
 
-test("every worktree of a repository belongs to the project of its main checkout", () => {
+test("resolves git worktrees to the main checkout directory and keeps non-git paths as-is", () => {
   const repo = join(scratch(), "repo");
   mkdirSync(repo);
   git(repo, "init", "--quiet");

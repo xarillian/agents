@@ -11,7 +11,7 @@ const now = new Date("2026-12-03T10:00:00.000Z");
 const fact = (overrides) => ({ id: 1, project: EVERYWHERE, fact: "the tunnel port is 8443", sources: [1], now, ...overrides });
 const oneSecond = 1 / 86_400;
 
-test("a pinned fact is kept in its project until it is forgotten", async (t) => {
+test("stores pinned facts per scope until forgotten", async (t) => {
   const redis = await startRedis(t);
 
   pin(redis, fact({ project: "/dev/app" }));
@@ -23,7 +23,7 @@ test("a pinned fact is kept in its project until it is forgotten", async (t) => 
   assert.equal(forget(redis, "/dev/app", 1), false);
 });
 
-test("a pin given an expiry is gone once it passes, and its neighbours stay", async (t) => {
+test("expires pinned facts after their TTL while keeping non-expiring pins", async (t) => {
   const redis = await startRedis(t);
 
   pin(redis, fact({ id: 2, fact: "ship texting", expiresInDays: oneSecond, now: new Date() }));
@@ -34,7 +34,7 @@ test("a pin given an expiry is gone once it passes, and its neighbours stay", as
   assert.deepEqual(pinnedIn(redis, EVERYWHERE).map(({ id }) => id), [1]);
 });
 
-test("pinning a fact again replaces the pin, expiry included", async (t) => {
+test("re-pinning a fact replaces its text and expiry", async (t) => {
   const redis = await startRedis(t);
 
   pin(redis, fact({ fact: "the tunnel port is 8080", expiresInDays: oneSecond, now: new Date() }));
@@ -44,7 +44,7 @@ test("pinning a fact again replaces the pin, expiry included", async (t) => {
   assert.deepEqual(pinnedIn(redis, EVERYWHERE).map(({ fact }) => fact), ["the tunnel port is 8443"]);
 });
 
-test("a starting session is told how to query the log and shown its project's pins and the everywhere ones, not another project's", async (t) => {
+test("includes query instructions, everywhere pins, and current project pins in session context", async (t) => {
   const redis = await startRedis(t);
   pin(redis, fact({ id: 1, fact: "call me xarillian" }));
   pin(redis, fact({ id: 2, project: "/dev/app", sources: [2, 3] }));
@@ -59,7 +59,7 @@ test("a starting session is told how to query the log and shown its project's pi
   assert.doesNotMatch(context, /moles/);
 });
 
-test("a project shows five pins at most, the newest first", async (t) => {
+test("caps session context at five newest pins per scope", async (t) => {
   const redis = await startRedis(t);
   for (let id = 1; id <= 12; id++) {
     pin(redis, fact({ id, fact: `fact ${id}`, now: new Date(now.getTime() + id * 1000) }));
@@ -71,7 +71,7 @@ test("a project shows five pins at most, the newest first", async (t) => {
   assert.deepEqual(shown.slice(0, 2), ["- [fact 12, pinned]", "- [fact 11, pinned]"]);
 });
 
-test("with Redis down, a starting session still learns of the log and is told the pins are missing", () => {
+test("still includes query instructions when Redis is unreachable", () => {
   const unreachable = redisAt("-s", join(scratch(), "no-such.sock"));
 
   const context = sessionContext({ redis: unreachable, project: "/dev/app" });

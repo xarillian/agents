@@ -17,7 +17,7 @@ function fact(log, project, text, ...sources) {
   return Number(lastInsertRowid);
 }
 
-test("a search shows a few words round each match, its project's facts and events and the everywhere facts, until it is widened", () => {
+test("scopes search to current project and everywhere facts unless widened", () => {
   const log = emptyLog();
   const [here, elsewhere] = [scratch(), scratch()];
   sessionIn(log, "s1", here, said("user", "the tunnel listens on 8443"));
@@ -36,7 +36,7 @@ test("a search shows a few words round each match, its project's facts and event
   assert.equal(everywhere.events.length, 2);
 });
 
-test("reading an event with its neighbours returns that stretch of its session in order", () => {
+test("returns the target event and surrounding events in sequence order", () => {
   const log = emptyLog();
   sessionIn(log, "s1", scratch(), said("user", "one"), said("assistant", "two"), said("user", "three"), said("assistant", "four"));
 
@@ -45,7 +45,7 @@ test("reading an event with its neighbours returns that stretch of its session i
   assert.deepEqual(eventWindow(log, 9999, 1), []);
 });
 
-test("the facts citing an event are the ones reading it looks up", () => {
+test("returns fact IDs citing any of the given events", () => {
   const log = emptyLog();
   sessionIn(log, "s1", scratch(), said("user", "the tunnel listens on 8443"), said("user", "moles"));
   const port = fact(log, "/dev/app", "the tunnel port is 8443", 1);
@@ -54,7 +54,7 @@ test("the facts citing an event are the ones reading it looks up", () => {
   assert.deepEqual(factsCiting(log, [1]), [port]);
 });
 
-test("the hot facts are those the most sessions looked up lately, leaving out pinned and superseded ones", () => {
+test("ranks hot facts by distinct accessing sessions while excluding pinned and superseded facts", () => {
   const log = emptyLog();
   sessionIn(log, "s1", scratch(), said("user", "notes"));
   const [port, key, moles, stale, pinned] = ["port", "key", "moles", "stale", "pinned"].map((text) => fact(log, "/dev/app", text, 1));
@@ -70,7 +70,7 @@ test("the hot facts are those the most sessions looked up lately, leaving out pi
   assert.deepEqual(hot[0].sources, [1]);
 });
 
-test("listing sessions shows the newest first with how many events each holds", () => {
+test("lists project sessions newest first with event counts", () => {
   const log = emptyLog();
   const here = scratch();
   sessionIn(log, "old", here, { ...said("user", "one"), timestamp: "2026-12-01T00:00:00Z" });
