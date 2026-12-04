@@ -17,8 +17,9 @@ claude update
 agy update
 claude plugin marketplace update
 
+# Built-in and org-synced plugins come with Claude Code or the org, not from a marketplace, and `plugin update` fails on them.
 claude plugin list --json |
-jq -r '.[] | [.id, .scope] | @tsv' |
+jq -r '.[] | select(.id | test("@(builtin|synced)$") | not) | [.id, .scope] | @tsv' |
 while IFS=$'\t' read -r plugin scope; do
     claude plugin update "$plugin" --scope "$scope" --yes
 done
