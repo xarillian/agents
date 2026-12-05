@@ -1,7 +1,7 @@
 # Agent Harnesses
-Personal setup for `pi`, Claude Code, and Antigravity depending on the machine.
+Personal dotfiles and machine profiles for `pi`, Claude Code, and Antigravity.
 
-This repo contains setup and update scripts for those harnesses, links 'em to their appropriate dirs, and generated instructions. Bespoke packages for `pi` and plugins for the chassis are stored here, as well.
+Shared skills and slash commands live in `egregore` (`~/dev/projects/egregore`, configurable via `EGREGORE_DIR`). This repository stores machine-specific profiles, harness settings, hooks, session memory, and the `scripts/` that install and link `egregore` alongside local overrides.
 
 ## Quick start
 
@@ -22,10 +22,8 @@ cd ~/.agents
 
 ```text
 bin/          Tools to run by hand
-commands/     Slash commands shared by every harness
 hooks/        Scripts that harness hooks run
 memory/       The log of past sessions and the facts drawn from it; `bin/memory` runs it
-skills/       Skills shared by every harness
 harnesses/    What belongs to one harness:
   antigravity/  config/ (mirrors ~/.gemini/config) and footer/ (CLI statusline)
   claude/       settings.json (linked to ~/.claude) and plugins/

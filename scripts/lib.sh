@@ -1,6 +1,7 @@
 # Shared helpers sourced by setup.sh, update.sh, and refresh.sh.
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EGREGORE="${EGREGORE_DIR:-$HOME/dev/projects/egregore}"
 
 profile_names() {
     local names=()

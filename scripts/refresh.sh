@@ -85,7 +85,8 @@ link_commands() {
 
     mkdir -p "$destination"
     prune_repo_links "$destination" "$REPO/commands"
-    for command in "$REPO"/commands/*.md; do
+    prune_repo_links "$destination" "$EGREGORE/commands"
+    for command in "$EGREGORE"/commands/*.md; do
         [[ -f "$command" ]] || continue
         name="$(basename "$command")"
         rm -rf "$destination/$name"
@@ -122,7 +123,7 @@ build_antigravity_commands() {
 
     rm -rf "$destination"
     mkdir -p "$destination"
-    for command in "$REPO"/commands/*.md; do
+    for command in "$EGREGORE"/commands/*.md; do
         [[ -f "$command" ]] || continue
         name="$(basename "$command" .md)"
         mkdir -p "$destination/$name"
@@ -256,12 +257,12 @@ link_config_tree "$REPO/harnesses/antigravity/config" ~/.gemini/config
 
 for skills in ~/.claude/skills ~/.pi/agent/skills ~/.gemini/config/skills; do
     prune_repo_links "$skills" "$REPO/skills"
+    prune_repo_links "$skills" "$EGREGORE/skills"
     prune_repo_links "$skills" "$REPO/profiles"
 done
 prune_repo_links ~/.gemini/config/skills "$BUILD/antigravity/commands"
 
-# pi already reads ~/.agents/skills itself.
-link_folders "$REPO/skills" ~/.claude/skills ~/.gemini/config/skills
+link_folders "$EGREGORE/skills" ~/.claude/skills ~/.pi/agent/skills ~/.gemini/config/skills
 link_folders "$REPO/profiles/$PROFILE/skills" ~/.claude/skills ~/.pi/agent/skills ~/.gemini/config/skills
 link_folders "$BUILD/antigravity/commands" ~/.gemini/config/skills
 
