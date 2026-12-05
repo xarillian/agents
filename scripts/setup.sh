@@ -23,32 +23,15 @@ if ! command -v agy >/dev/null; then
     curl -fsSL https://antigravity.google/cli/install.sh | bash
 fi
 
-# Redis caches pinned memory facts, which cannot be rebuilt from transcripts, so enable AOF persistence.
-persist_redis_writes() {
-    local attempt
-
-    for attempt in {1..25}; do
-        redis-cli ping >/dev/null 2>&1 && break
-        sleep 0.2
-    done
-    if ! redis-cli ping >/dev/null 2>&1; then
-        echo "redis is installed but not answering; start it (\`brew services start redis\`, or \`redis-server\`) and run this again" >&2
-        exit 1
-    fi
-    redis-cli config set appendonly yes >/dev/null
-    redis-cli config rewrite >/dev/null
-}
-
-if ! command -v redis-cli >/dev/null; then
-    if command -v brew >/dev/null; then
-        echo "redis is not installed; installing..."
-        brew install redis
-        brew services start redis
+# oneironautics logs session transcripts and facts into SQLite (installed via cargo from egregore).
+if ! command -v oneironautics >/dev/null && [ ! -x "$HOME/.cargo/bin/oneironautics" ]; then
+    if command -v cargo >/dev/null; then
+        echo "oneironautics is not installed; building from $EGREGORE/oneironautics..."
+        cargo install --path "$EGREGORE/oneironautics"
     else
-        echo "redis is not installed; install Redis 7.4 or newer and start it, or sessions start without stored facts" >&2
+        echo "cargo is not installed; install Rust and run \`cargo install --path $EGREGORE/oneironautics\`" >&2
     fi
 fi
-command -v redis-cli >/dev/null && persist_redis_writes
 
 # betterleaks masks secrets before `memory` logs transcripts or facts; without it, ingestion fails closed.
 if ! command -v betterleaks >/dev/null; then
@@ -66,6 +49,6 @@ if command -v brew >/dev/null; then
         command -v "$tool" >/dev/null || brew install "$tool"
     done
 fi
-"$REPO/memory/embed/build.sh" || echo "memory/embed/build.sh failed; memory search matches keywords only" >&2
+"$EGREGORE/oneironautics/embed/build.sh" || echo "oneironautics/embed/build.sh failed; memory search matches keywords only" >&2
 
 "$REPO/scripts/update.sh" --profile "$PROFILE"

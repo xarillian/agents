@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-const MEMORY = join(homedir(), ".agents", "memory", "memory.mjs");
+const MEMORY = join(homedir(), ".agents", "bin", "memory");
 
-/** Pi has no shell hooks, so this extension feeds session start/end events to `memory.mjs`. */
+/** Pi has no shell hooks, so this extension feeds session start/end events to `oneironautics`. */
 export default function (pi: ExtensionAPI) {
 	let context = Promise.resolve("");
 

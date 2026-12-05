@@ -21,9 +21,8 @@ cd ~/.agents
 ## Repo map
 
 ```text
-bin/          Tools to run by hand
+bin/          Tools to run by hand (`bin/memory` links to `oneironautics`)
 hooks/        Scripts that harness hooks run
-memory/       The log of past sessions and the facts drawn from it; `bin/memory` runs it
 harnesses/    What belongs to one harness:
   antigravity/  config/ (mirrors ~/.gemini/config) and footer/ (CLI statusline)
   claude/       settings.json (linked to ~/.claude) and plugins/
@@ -35,6 +34,6 @@ profiles/     What differs per machine: host context, skills, skill usage log
 
 ## Memory
 
-`memory/` records Claude Code, `pi`, and Antigravity session transcripts into a local SQLite FTS5 database at `insights/memory.db` via harness hooks and extensions, with secrets masked by `betterleaks` before storage. Durable findings live in `facts` and `fact_sources` and are cached in Redis, which injects up to five pinned facts and the most-read facts per scope at session start.
+Session logging and fact recall now live in `oneironautics` inside `egregore` (`~/dev/projects/egregore/oneironautics`). It records Claude Code, `pi`, and Antigravity session transcripts into the local SQLite FTS5 database at `insights/memory.db` via harness hooks and extensions, with secrets masked fail-closed by `betterleaks` before storage and pinned/hot facts stored natively in SQLite (`pins`).
 
-Run `~/.agents/bin/memory` to inspect or manage the log (`search`, `read`, `list`, `candidates`, `record`, `describe`, `query`, `pin`, `forget`, and `pinned`). It requires Node.js with `node:sqlite`, `betterleaks` for masking, and Redis 7.4 or newer for per-field pin expiration.
+Run `~/.agents/bin/memory` to inspect or manage the log (`search`, `read`, `list`, `candidates`, `record`, `describe`, `query`, `pin`, `forget`, and `pinned`). It requires `betterleaks` for masking (`chorus-embed` is optional for semantic search).
