@@ -13,13 +13,13 @@ function label(tab, lead, terminal) {
   const prog = lead?.program?.name;
   const base = tab.named ? tab.name : prog ?? "Terminal";
   if (!lead?.program?.agent) return base;
-  const labeled = clean(terminal?.labels?.["agent.title"]);
-  if (lead.app === "antigravity" && labeled) return labeled;
   const live = clean(lead.title);
   // Test the raw title before clean() strips a leading ~ or / on path titles.
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const hasCustomTitle = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return hasCustomTitle ? live : base;
+  // An explicit OSC title (e.g. Egregore's) beats Antigravity's auto-generated agent.title.
+  const labeled = lead.app === "antigravity" && !hasCustomTitle ? clean(terminal?.labels?.["agent.title"]) : "";
+  return labeled || (hasCustomTitle ? live : base);
 }
 
 // Elements can't paint gradients, so the fade is thin slices of the bar's own color, ramping up its alpha.

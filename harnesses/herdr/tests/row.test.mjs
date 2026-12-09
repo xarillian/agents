@@ -18,6 +18,14 @@ describe("herdr agents list row helpers", () => {
     assert.equal(agentTitle({ id: "tb2", name: "Antigravity" }, { ...lead, title: "" }, terminal), "Herdr Sidebar Agent IDs");
   });
 
+  it("keeps an explicit OSC title over agent.title for Antigravity", () => {
+    const terminal = { address: "t18", labels: { "agent.title": "Auto Conversation Title" } };
+    const lead = { address: "t18", app: "antigravity", program: { key: "antigravity", name: "Antigravity" } };
+
+    assert.equal(agentTitle({ id: "tb1", name: "1" }, { ...lead, title: "(#175) Add effort" }, terminal), "(#175) Add effort");
+    assert.equal(agentTitle({ id: "tb1", name: "1" }, { ...lead, title: "egregore-demiurge" }, terminal), "egregore-demiurge");
+  });
+
   it("falls back to tab name for Antigravity when agent.title is unset and ignores shell titles", () => {
     const lead = {
       address: "t9",
