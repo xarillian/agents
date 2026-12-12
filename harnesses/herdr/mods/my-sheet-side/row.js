@@ -16,6 +16,7 @@ export function agentTitle(tab, lead, terminal) {
 
 export function rowDisplay(agent, rawTitle, { showSpace = true } = {}) {
   const name = rawTitle && !/^\d+$/.test(rawTitle) ? rawTitle : (agent.program?.name || agent.space_name || rawTitle || "");
-  const subtitle = (showSpace ? [agent.space_name, agent.address] : [agent.address]).filter(Boolean).join(" \u00b7 ");
+  const where = agent.tab_name && !/^\d+$/.test(agent.tab_name) ? agent.tab_name : agent.address;
+  const subtitle = (showSpace ? [agent.space_name, where] : [where]).filter(Boolean).join(" \u00b7 ");
   return { name, subtitle };
 }
