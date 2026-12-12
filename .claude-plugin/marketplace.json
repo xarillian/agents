@@ -9,21 +9,6 @@
   },
   "plugins": [
     {
-      "name": "quote",
-      "description": "Highlight text, click Quote, and reply to it as a thread.",
-      "source": "./harnesses/claude/plugins/quote",
-      "version": "0.1.0",
-      "author": {
-        "name": "Austin Wayne"
-      },
-      "category": "productivity",
-      "keywords": [
-        "reply",
-        "quote",
-        "mod"
-      ]
-    },
-    {
       "name": "footer",
       "description": "A resource-aware footer: context, cost, tokens and cache reuse under the prompt.",
       "source": "./harnesses/claude/plugins/footer",

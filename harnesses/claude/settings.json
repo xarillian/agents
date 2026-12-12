@@ -137,7 +137,6 @@
     "clangd-lsp@claude-plugins-official": true,
     "superpowers@claude-plugins-official": false,
     "skill-creator@claude-plugins-official": true,
-    "quote@xarillian-agents": true,
     "cc-plugin-you-should-know@builtin": true,
     "footer@xarillian-agents": true,
     "frontend-design@claude-plugins-official": true,
@@ -208,7 +207,9 @@
   "autoMode": {
     "allow": [
       "$defaults",
-      "Pushing a feature branch to origin and opening or updating its GitLab merge request with glab, when the user asked for the work to be implemented"
+      "Pushing a feature branch to origin and opening or updating its GitLab merge request with glab, when the user asked for the work to be implemented",
+      "Running `egregore token` to mint a short-lived GitHub App installation token for the factory's own service account, and passing it to gh or git as GH_TOKEN, in a session Egregore launched or one that manages the factory",
+      "Running any `egregore` subcommand (such as `egregore file`, `ask`, `answer`, `decisions`, `spec`, `triage`, `report`, `resolve`, `status`, `diagnose`, `run`), including ones that file issues or post comments in the factory's configured tracker and forge, in a session Egregore launched or one that manages the factory"
     ]
   }
 }
