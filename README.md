@@ -16,7 +16,7 @@ cd ~/.agents
 
 ## Source of truth
 
-`~/.agents` is king. `~/.pi`, `~/.claude`, `~/.gemini` and `~/.config/herdr-app` hold links and generated output; when they disagree with this repo, they are wrong.
+`~/.agents` is king. `~/.pi`, `~/.claude`, and `~/.gemini` hold links and generated output; when they disagree with this repo, they are wrong.
 
 ## Repo map
 
@@ -27,7 +27,6 @@ harnesses/    What belongs to one harness:
   antigravity/  config/ (mirrors ~/.gemini/config) and footer/ (CLI statusline)
   claude/       settings.json (linked to ~/.claude) and plugins/
   pi/           config/ (mirrors ~/.pi) and packages/
-  herdr/        config/ (mirrors ~/.config/herdr-app) and mods/, for the Herdr app
 scripts/      setup.sh, update.sh, refresh.sh and their shared lib.sh
 profiles/     What differs per machine: host context, skills, skill usage log
 ```

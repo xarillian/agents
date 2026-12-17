@@ -266,11 +266,3 @@ link_folders "$EGREGORE/skills" ~/.claude/skills ~/.pi/agent/skills ~/.gemini/co
 link_folders "$REPO/profiles/$PROFILE/skills" ~/.claude/skills ~/.pi/agent/skills ~/.gemini/config/skills
 link_folders "$BUILD/antigravity/commands" ~/.gemini/config/skills
 
-# Link config alongside Herdr's own state (shipped layouts, mods, themes, click state).
-# Mod folders are linked whole rather than as individual file symlinks.
-HERDR_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app"
-link_config_tree "$REPO/harnesses/herdr/config" "$HERDR_HOME"
-prune_repo_links "$HERDR_HOME" "$REPO/profiles"
-[[ -d "$REPO/profiles/$PROFILE/herdr" ]] && link_config_tree "$REPO/profiles/$PROFILE/herdr" "$HERDR_HOME"
-prune_repo_links "$HERDR_HOME/mods" "$REPO/harnesses/herdr/mods"
-link_folders "$REPO/harnesses/herdr/mods" "$HERDR_HOME/mods"
