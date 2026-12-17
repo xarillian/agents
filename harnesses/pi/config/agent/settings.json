@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.10.0",
   "theme": "dark",
   "tuiMode": "fullscreen",
   "quietStartup": true,
@@ -29,9 +29,6 @@
     },
     {
       "source": "./packages/effort"
-    },
-    {
-      "source": "./packages/quote"
     },
     {
       "source": "./packages/spinner-verbs"
