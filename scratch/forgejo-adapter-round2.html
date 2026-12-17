@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forgejo adapter — round two</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f4f0;
+    --fg: #1a1a18;
+    --muted: #6b6862;
+    --card: #ffffff;
+    --line: #d9d6cf;
+    --accent: #1e3878;
+    --rec: #8a6a10;
+    --recbg: #f6e7b6;
+    --done: #1d76db;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a;
+      --fg: #e8e6e0;
+      --muted: #9a968e;
+      --card: #202024;
+      --line: #35343a;
+      --accent: #9db4e8;
+      --rec: #e8c018;
+      --recbg: #3a3418;
+      --done: #6fa8ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0 1.25rem 5rem;
+    background: var(--bg);
+    color: var(--fg);
+    font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  header { padding: 2rem 0 1rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .5rem; letter-spacing: -0.01em; }
+  h2 { font-size: 1.05rem; margin: 2.25rem 0 .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+  .lede { margin: 0 0 1rem; color: var(--muted); }
+  .lede code, .q code { background: color-mix(in srgb, var(--fg) 8%, transparent); padding: .05em .3em; border-radius: 3px; font-size: .92em; }
+  .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem;
+    padding: .75rem 0;
+    background: linear-gradient(var(--bg) 75%, transparent);
+  }
+  button {
+    font: inherit;
+    padding: .45rem .85rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--fg);
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  @media (prefers-color-scheme: dark) { button.primary { color: #101014; } }
+  #progress { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .q {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 1rem 1.1rem 1.1rem;
+    margin: 0 0 .9rem;
+  }
+  .q.answered { border-color: var(--done); }
+  .q-title { display: flex; gap: .6rem; align-items: baseline; font-weight: 600; margin-bottom: .7rem; }
+  .q-num {
+    flex: none;
+    min-width: 1.8rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .q-num.answered { color: var(--done); }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  .ctx { color: var(--muted); font-size: .9rem; margin: -.15rem 0 .75rem 2.4rem; }
+  .opt { display: flex; gap: .55rem; align-items: flex-start; padding: .3rem .35rem; border-radius: 6px; cursor: pointer; }
+  .opt:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .opt input { margin: .28rem 0 0; flex: none; accent-color: var(--accent); }
+  .opt .rec {
+    flex: none;
+    align-self: center;
+    font-size: .7rem;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--rec);
+    background: var(--recbg);
+    border-radius: 999px;
+    padding: .05rem .45rem;
+    margin-left: .15rem;
+  }
+  textarea {
+    width: 100%;
+    font: inherit;
+    color: var(--fg);
+    background: color-mix(in srgb, var(--card) 60%, var(--bg));
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: .5rem .65rem;
+    resize: vertical;
+  }
+  textarea:focus, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .note { margin-top: .7rem; }
+  .note label { display: block; font-size: .82rem; color: var(--muted); margin-bottom: .25rem; }
+  .answers { margin-top: 2.5rem; }
+  #answers { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .86rem; }
+  #status { color: var(--muted); font-size: .85rem; }
+  .hint { color: var(--muted); font-size: .85rem; margin: .35rem 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Forgejo adapter — round two</h1>
+    <p class="lede">
+      Round one left a few Forgejo constraints that change the design. Each question carries the constraint underneath it.
+      Options marked <span class="rec" style="font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--rec);background:var(--recbg);border-radius:999px;padding:.05rem .45rem">recommended</span>
+      are what I would do. Answer with the same Copy answers button and paste it back.
+    </p>
+  </header>
+
+  <div class="toolbar">
+    <button id="fill">Fill with recommendations</button>
+    <button id="reset">Reset</button>
+    <span id="progress">0 / 0 answered</span>
+  </div>
+
+  <main id="questions"></main>
+
+  <section class="answers">
+    <h2>Anything else</h2>
+    <textarea id="overall" rows="4" placeholder="Constraints, corrections, things I got wrong, anything you want in the spec."></textarea>
+  </section>
+
+  <section class="answers">
+    <h2>Answers</h2>
+    <p class="hint">This is what gets copied. It updates as you answer.</p>
+    <textarea id="answers" rows="26" readonly></textarea>
+    <div class="toolbar">
+      <button id="copy" class="primary">Copy answers</button>
+      <button id="download">Download .txt</button>
+      <span id="status"></span>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const groups = [
+  {
+    "title": "A. Triage execution",
+    "questions": [
+      {
+        "id": "1",
+        "title": "Who runs review triage on Forgejo?",
+        "context": "Same triage engine either way. Forgejo cannot trigger on CI completion or on review, so CI-driven means the daemon watches real state and dispatches the triage workflow through the Actions API. Forgejo gives pull_request runs a read-only token and pull_request_target or workflow_dispatch runs a write token.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "CI-driven: the daemon dispatches the triage workflow when the head CI concludes; triage runs in a runner and publishes the status",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "In-process: the daemon runs the triage engine itself"
+          },
+          {
+            "key": "c",
+            "label": "Both: CI-driven when a runner is registered, in-process otherwise"
+          }
+        ]
+      },
+      {
+        "id": "2",
+        "title": "If triage is CI-driven and no runner is registered, what happens?",
+        "context": "Without a runner nothing can publish a Review triage status, so a PR can never satisfy the merge gate.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "Refuse to merge and report the missing runner in diagnose and the daemon log",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "Fall back to in-process triage"
+          },
+          {
+            "key": "c",
+            "label": "Allow merging on maintainer approval alone"
+          }
+        ]
+      },
+      {
+        "id": "3",
+        "title": "Who is a trusted creator of the Review triage status?",
+        "context": "Forgejo commit statuses carry a creator user. Run inside Actions, the status is written by the run's token identity, not by your account, so \"only mine\" would reject every CI triage verdict. On GitHub only github-actions[bot] is trusted; on GitLab any creator is.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "A configurable list, defaulting to the maintainer and the servitor bot login",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "Only the maintainer login"
+          },
+          {
+            "key": "c",
+            "label": "Any creator (single-tenant local forge)"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "title": "B. Stage without labels",
+    "questions": [
+      {
+        "id": "4",
+        "title": "Where does issue stage live on Forgejo?",
+        "context": "Forgejo's issue API exposes state (open/closed), labels, assignees, milestones, and projects. Projects have no columns endpoint, and there is no status or type field. So open/closed is the only forge-side workflow state.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "Labels now, as on GitLab; file a follow-up that moves stage into egregore's ledger",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "Move stage into the ledger as part of this issue: tracker port, engine, and ledger refactor"
+          },
+          {
+            "key": "c",
+            "label": "Encode stage in assignees and project membership, no labels"
+          }
+        ]
+      },
+      {
+        "id": "5",
+        "title": "How does the maintainer skip triage and put an issue straight into work?",
+        "context": "On GitLab you move the issue to egregore:implementation. With labels gone, the lever has to come from somewhere else.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "A CLI command, e.g. egregore issue ready <n>",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "A comment directive on the issue, e.g. /ready"
+          },
+          {
+            "key": "c",
+            "label": "Nothing: every open issue is triaged at pickup"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "title": "C. Labels, types, secrets",
+    "questions": [
+      {
+        "id": "6",
+        "title": "Which labels does Forgejo get?",
+        "context": "AC4 asks egregore sync to create the canonical labels. You said egregore should not care about labels. Priority p0-p3 and egregore:duplicate are also labels today; duplicate is how close_as_solved marks a solved issue.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "Sync all canonical labels (AC4), including p0-p3 and egregore:duplicate",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "Sync priority and duplicate labels only, no egregore:* stage labels"
+          },
+          {
+            "key": "c",
+            "label": "No labels at all; drop AC4"
+          }
+        ]
+      },
+      {
+        "id": "7",
+        "title": "Issue types on Forgejo?",
+        "context": "Forgejo has no type field. With no labels there is no source at all. Issue templates are not exposed per issue through the API.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "Always None; triage's non-code issue rule never fires on Forgejo",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "Infer from labels, if labels are allowed"
+          }
+        ]
+      },
+      {
+        "id": "8",
+        "title": "What should environment_secret_names return on Forgejo?",
+        "context": "Forgejo has no environment-scoped secrets. It has repo, org, and user secret names only.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "The repo-level secret names",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "An explicit unsupported error like GitLab's rulesets"
+          },
+          {
+            "key": "c",
+            "label": "Repo, org, and user secret names"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "title": "D. Sign-off and warnings",
+    "questions": [
+      {
+        "id": "9",
+        "title": "What does maintainer approval at the head SHA do?",
+        "context": "You said approval needs no triage. On GitHub an approval writes a passing Approved by the maintainer status, which merges the PR.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "Sign-off: no triage runs, and the PR is mergeable",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "Nothing; triage still decides"
+          }
+        ]
+      },
+      {
+        "id": "10",
+        "title": "Where do the missing-CI and missing-branch-protection warnings live?",
+        "context": "Both are user error you asked to surface. egregore has two surfaces: diagnose findings and the daemon log.",
+        "type": "radio",
+        "options": [
+          {
+            "key": "a",
+            "label": "diagnose findings plus a daemon log line at startup",
+            "rec": true
+          },
+          {
+            "key": "b",
+            "label": "diagnose only"
+          },
+          {
+            "key": "c",
+            "label": "daemon log only"
+          }
+        ]
+      }
+    ]
+  }
+];
+
+  const STORE_KEY = "forgejo-adapter-round2-v1";
+  const allQuestions = groups.flatMap((g) => g.questions);
+  const $ = (id) => document.getElementById(id);
+
+  const state = load();
+
+  function load() {
+    try {
+      return JSON.parse(localStorage.getItem(STORE_KEY)) || {};
+    } catch {
+      return {};
+    }
+  }
+  function save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    } catch {
+      /* private mode; answers still work in this page */
+    }
+  }
+
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else node.setAttribute(key, value);
+    }
+    for (const child of children) node.append(child);
+    return node;
+  }
+
+  function render() {
+    const main = $("questions");
+    main.replaceChildren();
+    for (const group of groups) {
+      main.append(el("h2", { text: group.title }));
+      for (const q of group.questions) main.append(questionCard(q));
+    }
+    refresh();
+  }
+
+  function questionCard(q) {
+    const card = el("div", { class: "q", id: "q-" + q.id });
+    const num = el("span", { class: "q-num", id: "num-" + q.id, text: q.id });
+    const title = el("div", { class: "q-title" }, [num, el("span", { text: q.title })]);
+    card.append(title);
+    if (q.context) card.append(el("p", { class: "ctx", text: q.context }));
+
+    const fieldset = el("fieldset");
+    for (const opt of q.options) {
+      const input = el("input", { type: q.type === "radio" ? "radio" : "checkbox", name: "q" + q.id, value: opt.key });
+      if (isChosen(q.id, opt.key)) input.checked = true;
+      input.addEventListener("change", () => onChange(q, opt.key, input.checked));
+      const label = el("label", { class: "opt" }, [input, el("span", { text: opt.label })]);
+      if (opt.rec) label.append(el("span", { class: "rec", text: "recommended" }));
+      fieldset.append(label);
+    }
+    card.append(fieldset);
+
+    const noteId = "note-" + q.id;
+    const note = el("textarea", { id: noteId, rows: "2", placeholder: "Note, or your own answer." });
+    note.value = (state[q.id] && state[q.id].note) || "";
+    note.addEventListener("input", () => {
+      state[q.id] = state[q.id] || { values: [] };
+      state[q.id].note = note.value;
+      save();
+      refresh();
+    });
+    const noteLabel = el("label", { for: noteId, text: "Notes" });
+    card.append(el("div", { class: "note" }, [noteLabel, note]));
+    return card;
+  }
+
+  function isChosen(qid, key) {
+    const entry = state[qid];
+    return Boolean(entry && entry.values && entry.values.includes(key));
+  }
+
+  function onChange(q, key, checked) {
+    const entry = state[q.id] || { values: [], note: "" };
+    if (q.type === "radio") {
+      entry.values = checked ? [key] : [];
+    } else {
+      entry.values = checked
+        ? Array.from(new Set([...entry.values, key])).sort()
+        : entry.values.filter((value) => value !== key);
+    }
+    state[q.id] = entry;
+    save();
+    refresh();
+  }
+
+  function answered(q) {
+    const entry = state[q.id];
+    return Boolean(entry && ((entry.values && entry.values.length) || (entry.note && entry.note.trim())));
+  }
+
+  function refresh() {
+    let count = 0;
+    for (const q of allQuestions) {
+      const done = answered(q);
+      if (done) count += 1;
+      $("q-" + q.id).classList.toggle("answered", done);
+      $("num-" + q.id).classList.toggle("answered", done);
+    }
+    $("progress").textContent = count + " / " + allQuestions.length + " answered";
+    $("answers").value = renderAnswers();
+  }
+
+  function renderAnswers() {
+    const lines = [];
+    for (const q of allQuestions) {
+      const entry = state[q.id];
+      const values = entry && entry.values ? entry.values : [];
+      if (!values.length) lines.push(q.id + ": (unanswered)");
+      else lines.push(q.id + ": " + values.join(", "));
+      const note = entry && entry.note ? entry.note.trim() : "";
+      if (note) lines.push(q.id + " note: " + note.replace(/\s*\n\s*/g, " / "));
+    }
+    const overall = $("overall") && $("overall").value.trim();
+    if (overall) lines.push("overall: " + overall.replace(/\s*\n\s*/g, " / "));
+    return lines.join("\n");
+  }
+
+  $("fill").addEventListener("click", () => {
+    for (const q of allQuestions) {
+      const recs = q.options.filter((opt) => opt.rec).map((opt) => opt.key);
+      if (!recs.length) continue;
+      const entry = state[q.id] || { values: [], note: "" };
+      entry.values = q.type === "radio" ? [recs[0]] : recs;
+      state[q.id] = entry;
+    }
+    save();
+    render();
+  });
+
+  $("reset").addEventListener("click", () => {
+    for (const key of Object.keys(state)) delete state[key];
+    localStorage.removeItem(STORE_KEY);
+    $("overall").value = "";
+    render();
+  });
+
+  $("copy").addEventListener("click", async () => {
+    const text = renderAnswers();
+    try {
+      await navigator.clipboard.writeText(text);
+      $("status").textContent = "Copied.";
+    } catch {
+      $("answers").select();
+      document.execCommand("copy");
+      $("status").textContent = "Copied (fallback).";
+    }
+  });
+
+  $("download").addEventListener("click", () => {
+    const blob = new Blob([renderAnswers() + "\n"], { type: "text/plain" });
+    const link = el("a", { href: URL.createObjectURL(blob), download: "forgejo-adapter-answers-round2.txt" });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    $("status").textContent = "Downloaded.";
+  });
+
+  $("overall").addEventListener("input", () => {
+    state.overall = $("overall").value;
+    save();
+    refresh();
+  });
+  $("overall").value = state.overall || "";
+  render();
+})();
+</script>
+</body>
+</html>
